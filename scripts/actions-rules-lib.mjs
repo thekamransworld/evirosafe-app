@@ -160,7 +160,7 @@ export function buildActionsRules(m) {
 
     // A new action is always OPEN, raised by the person creating it, numbered by consuming the next counter
     // value in the same transaction, with a server-stamped start and a one-entry history.
-    function actCreateOk(docId, d) {
+    function actCreateOk(d) {
       let me = myPointer();
       return me.role in ${L(m.CREATE_ROLES)}
         && inScope(me, d)
@@ -251,7 +251,7 @@ export function buildActionsRules(m) {
       path: '/actions/{docId}',
       allows: [
         { ops: ['read'], expr: 'isAccessible(resource.data)' },
-        { ops: ['create'], expr: 'actCreateOk(docId, request.resource.data) || actImportOk(docId, request.resource.data)' },
+        { ops: ['create'], expr: 'actCreateOk(request.resource.data) || actImportOk(docId, request.resource.data)' },
         { ops: ['update'], expr: 'actUpdateOk(resource.data, request.resource.data)' },
         { ops: ['delete'], expr: 'actDeleteOk(resource.data)' },
       ],

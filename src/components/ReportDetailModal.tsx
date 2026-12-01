@@ -3,6 +3,8 @@ import type { Report, User, ReportStatus, CapaAction } from '../types';
 import { getRiskResult } from '../utils/riskUtils';
 import { RiskMatrixDisplay } from './RiskMatrixDisplay';
 import { AuditTrail } from './AuditTrail';
+import { IncidentWorkflow } from './incidents/IncidentWorkflow';
+import { IncidentHistory } from './incidents/IncidentHistory';
 import { useAppContext, useDataContext } from '../contexts';
 import { LinkedActions } from './actions/LinkedActions';
 import { generateReportSummary } from '../services/geminiService';
@@ -21,7 +23,6 @@ interface ReportDetailModalProps {
   users:                User[];
   activeUser:           User;
   onClose:              () => void;
-  onStatusChange:       (reportId: string, newStatus: ReportStatus) => void;
   onAcknowledgeReport:  (reportId: string) => void;
   onInvestigate?:       (report: Report) => void;
 }
@@ -40,7 +41,10 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+  draft:              { label: 'Draft',             color: '#6b7280', bg: 'rgba(107,114,128,0.1)' },
   submitted:          { label: 'Submitted',         color: '#8b5cf6', bg: 'rgba(139,92,246,0.1)' },
+  investigation:      { label: 'Investigation',     color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
+  pending_closure:    { label: 'Awaiting closure',  color: '#f97316', bg: 'rgba(249,115,22,0.1)' },
   under_investigation:{ label: 'Under Investigation',color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
   under_review:       { label: 'Under Review',      color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' },
   pending_action:     { label: 'Pending Action',    color: '#f97316', bg: 'rgba(249,115,22,0.1)' },
@@ -49,7 +53,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }
   cancelled:          { label: 'Cancelled',         color: '#6b7280', bg: 'rgba(107,114,128,0.1)' },
 };
 
-type Tab = 'overview' | 'capa' | 'distribution' | 'audit';
+type Tab = 'workflow' | 'overview' | 'capa' | 'distribution' | 'audit';
 
 const TabBtn: React.FC<{ label: string; active: boolean; onClick: () => void; badge?: number }> = ({ label, active, onClick, badge }) => (
   <button onClick={onClick}
@@ -98,12 +102,12 @@ const CapaRow: React.FC<{ action: CapaAction; index: number }> = ({ action, inde
 // ─── Main Modal ───────────────────────────────────────────────────────────────
 
 export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
-  report, users, activeUser, onClose, onStatusChange, onAcknowledgeReport, onInvestigate,
+  report, users, activeUser, onClose, onAcknowledgeReport, onInvestigate,
 }) => {
   const { info, success, error: toastError } = useToast();
   const { can, activeOrg } = useAppContext();
   const { actionItems } = useDataContext();
-  const [tab, setTab]             = useState<Tab>('overview');
+  const [tab, setTab]             = useState<Tab>('workflow');
   const [aiSummary, setAiSummary] = useState('');
   const [loadingAI, setLoadingAI] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -203,16 +207,19 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
 
         {/* ── Tabs ────────────────────────────────────────────────────── */}
         <div className="flex flex-shrink-0 overflow-x-auto" style={{ borderBottom: '1px solid var(--border-default)' }}>
+          <TabBtn label="Workflow"           active={tab === 'workflow'}     onClick={() => setTab('workflow')} />
           <TabBtn label="Overview"           active={tab === 'overview'}     onClick={() => setTab('overview')} />
           <TabBtn label="CAPA"               active={tab === 'capa'}         onClick={() => setTab('capa')}         badge={linkedOpen + capaList.filter(c => c.status !== 'Closed').length} />
           <TabBtn label="Distribution"       active={tab === 'distribution'} onClick={() => setTab('distribution')} badge={distList.length - acks.length > 0 ? distList.length - acks.length : undefined} />
-          <TabBtn label={`Audit (${auditList.length})`} active={tab === 'audit'} onClick={() => setTab('audit')} />
+          <TabBtn label={`Audit (${((report as any).history?.length ?? 0) + auditList.length})`} active={tab === 'audit'} onClick={() => setTab('audit')} />
         </div>
 
         {/* ── Body ────────────────────────────────────────────────────── */}
         <div className="flex-1 overflow-y-auto p-6">
 
           {/* OVERVIEW */}
+          {tab === 'workflow' && <IncidentWorkflow report={report as any} />}
+
           {tab === 'overview' && (
             <div className="space-y-6">
               {/* AI Summary */}
@@ -388,7 +395,16 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
 
           {/* AUDIT TRAIL */}
           {tab === 'audit' && (
-            <AuditTrail logs={auditList} users={users} />
+            <div className="space-y-6">
+              {(report as any).history?.length > 0 && <IncidentHistory report={report as any} users={users} />}
+              {auditList.length > 0 && (
+                <div>
+                  {(report as any).history?.length > 0 && <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>Earlier activity (old audit trail)</p>}
+                  <AuditTrail logs={auditList} users={users} />
+                </div>
+              )}
+              {!((report as any).history?.length > 0) && auditList.length === 0 && <AuditTrail logs={auditList} users={users} />}
+            </div>
           )}
         </div>
 
@@ -396,11 +412,6 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
         <div className="p-4 flex justify-between items-center flex-shrink-0"
           style={{ borderTop: '1px solid var(--border-default)' }}>
           <div>
-            {selfApproveBlock && (
-              <p className="text-xs font-medium" style={{ color: '#ef4444' }}>
-                Self-approval blocked for {risk.level} risk incidents
-              </p>
-            )}
           </div>
           <div className="flex gap-2">
             {onInvestigate && (
@@ -409,18 +420,6 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold"
                 style={{ background: 'rgba(16,185,129,0.1)', color: '#10b981', border: '1px solid rgba(16,185,129,0.2)' }}>
                 🔍 Investigate (RCA)
-              </button>
-            )}
-            {canApprove && !selfApproveBlock && report.status === 'submitted' && (
-              <button onClick={() => onStatusChange(report.id, 'under_review')} className="giq-btn-secondary">
-                Move to Review
-              </button>
-            )}
-            {canApprove && report.status === 'under_review' && (
-              <button onClick={() => onStatusChange(report.id, 'closed')}
-                className="px-4 py-2 rounded-xl text-sm font-semibold"
-                style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.2)' }}>
-                Close Report
               </button>
             )}
             <button onClick={onClose} className="giq-btn-secondary">Close</button>

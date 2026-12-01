@@ -2,6 +2,7 @@
 //   COMMON   src/lib/shared/*          role helpers, project scope, yearly counters, notifications
 //   PTW      src/lib/ptw/model.ts      permits to work
 //   ACTIONS  src/lib/actions/model.ts  corrective and preventive actions
+//   INCIDENTS src/lib/incidents/model.ts  incident reports (the `reports` collection)
 //
 //   npm run gen:rules              rewrite the sections in firestore.rules
 //   npm run check:rules            fail (exit 1) if the file is out of date
@@ -31,6 +32,7 @@ const models = {
   },
   ptw: await load('src/lib/ptw/model.ts', 'ptw'),
   actions: await load('src/lib/actions/model.ts', 'actions'),
+  incidents: await load('src/lib/incidents/model.ts', 'incidents'),
 };
 const { blocks } = buildAllRules(models);
 

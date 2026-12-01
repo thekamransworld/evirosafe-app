@@ -2,6 +2,7 @@
 // built-in test runner.
 //   npm run test:ptw        the permit-to-work suite
 //   npm run test:actions    the actions suite and the shared rules (counters, notifications)
+//   npm run test:incidents  the incident-report suite
 //   npm run test:all        everything
 //
 //   PTW      tests/ptw.lib.test.ts          the permit engine, gates, validity, gas, SIMOPS
@@ -29,7 +30,10 @@ const SUITES = {
     'actions.ui.test', 'actions.migrate.test', 'shared.rules.test', 'shared.notifications.test',
   ],
 };
-SUITES.all = [...SUITES.ptw, ...SUITES.actions];
+SUITES.incidents = [
+  'incidents.lib.test', 'incidents.rules.sim.test', 'incidents.service.test', 'incidents.ui.test', 'incidents.migrate.test',
+];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];

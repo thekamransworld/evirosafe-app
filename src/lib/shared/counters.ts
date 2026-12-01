@@ -6,10 +6,10 @@
 // The ids stay exactly as the permit system already wrote them (ptw_<org>_<year>), so the live
 // permit counters keep working.
 
-export type CounterKind = 'ptw' | 'act';
+export type CounterKind = 'ptw' | 'act' | 'inc';
 
 /** Prefix printed in the number, per kind. The rules generator reads each module's COUNTER constant. */
-export const COUNTER_PREFIX: Record<CounterKind, string> = { ptw: 'PTW', act: 'ACT' };
+export const COUNTER_PREFIX: Record<CounterKind, string> = { ptw: 'PTW', act: 'ACT', inc: 'INC' };
 
 export function counterDocId(kind: CounterKind, orgId: string, year: number): string {
   return `${kind}_${orgId}_${year}`;

@@ -15,18 +15,20 @@ const blocks = allRules.blocks;
 const text = (k: string) => blocks.find(b => b.key === k)!.text;
 const LEGACY_PTWS = "    match /ptws/{docId}                { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }";
 const LEGACY_ACTIONS = "    match /actions/{docId}             { allow read, write: if isAccessible(resource.data); }";
+const LEGACY_REPORTS = "    match /reports/{docId}             { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }";
 const sample = (eol: string) => [
   "rules_version = '2';", 'service cloud.firestore {', '  match /databases/{database}/documents {',
   '    function isSignedIn() { return request.auth != null; }',
-  LEGACY_PTWS, '    match /plans/{docId} { allow read: if true; }', LEGACY_ACTIONS,
+  LEGACY_PTWS, '    match /plans/{docId} { allow read: if true; }', LEGACY_ACTIONS, LEGACY_REPORTS,
   "    match /notifications/{docId} { allow read, write: if isOrgScoped(resource.data); }", '  }', '}', '',
 ].join(eol);
 
 test('the first run replaces the old one-line rules, places COMMON before PTW, and keeps everything else', () => {
   const out = spliceAll(sample('\n'), blocks);
-  for (const k of ['COMMON', 'PTW', 'ACTIONS']) assert.equal(extractBlock(out, k), text(k), k);
+  for (const k of ['COMMON', 'PTW', 'ACTIONS', 'INCIDENTS']) assert.equal(extractBlock(out, k), text(k), k);
   assert.ok(out.indexOf(MARKS.COMMON.start) < out.indexOf(MARKS.PTW.start), 'COMMON is placed before PTW');
   assert.ok(!out.includes('allow read, write: if isAccessible(resource.data); }'), 'the old actions rule is gone');
+  assert.ok(!out.includes('match /reports/{docId}             {'), 'the old reports rule is gone');
   assert.ok(!out.includes('allow update, delete: if isAccessible(resource.data); }'), 'the old ptws rule is gone');
   assert.ok(out.includes('match /plans/{docId}'), 'neighbours untouched');
 });
@@ -43,12 +45,13 @@ test('CRLF files stay CRLF end to end', () => {
   const out = spliceAll(sample('\r\n'), blocks);
   assert.ok(out.includes('\r\n'));
   assert.ok(!/[^\r]\n/.test(out), 'a bare LF crept into a CRLF file');
-  for (const k of ['COMMON', 'PTW', 'ACTIONS']) assert.equal(extractBlock(out, k), text(k), k);
+  for (const k of ['COMMON', 'PTW', 'ACTIONS', 'INCIDENTS']) assert.equal(extractBlock(out, k), text(k), k);
 });
 
 test('a file with neither markers nor the old line is refused, not silently left unprotected', () => {
   assert.throws(() => spliceBlock("service cloud.firestore {}\n", 'ACTIONS', text('ACTIONS')), /Could not place the ACTIONS section/);
   assert.throws(() => spliceBlock("service cloud.firestore {}\n", 'COMMON', text('COMMON')), /Could not place the COMMON section/);
+  assert.throws(() => spliceBlock("service cloud.firestore {}\n", 'INCIDENTS', text('INCIDENTS')), /Could not place the INCIDENTS section/);
 });
 
 test('the generator is deterministic', () => {
@@ -77,12 +80,13 @@ test('the real firestore.rules has current generated sections and only the helpe
   assert.equal(new Set(all).size, all.length, 'duplicate function names in firestore.rules');
   // ACTIONS functions are act-prefixed; COMMON ones do not step on a module's namespace
   for (const m of text('ACTIONS').matchAll(/function (\w+)\(/g)) assert.ok(m[1].startsWith('act'), m[1]);
-  for (const m of text('COMMON').matchAll(/function (\w+)\(/g)) assert.ok(!m[1].startsWith('ptw') && !m[1].startsWith('act'), m[1]);
+  for (const m of text('INCIDENTS').matchAll(/function (\w+)\(/g)) assert.ok(m[1].startsWith('inc'), m[1]);
+  for (const m of text('COMMON').matchAll(/function (\w+)\(/g)) assert.ok(!m[1].startsWith('ptw') && !m[1].startsWith('act') && !m[1].startsWith('inc'), m[1]);
 });
 
 test('every generated collection has exactly one match block in the real file, and the old permissive rules are gone', () => {
   const real = readFileSync('firestore.rules', 'utf8').replace(/\r\n/g, '\n');
-  for (const coll of ['counters', 'notifications', 'ptws', 'ptw_public', 'actions']) {
+  for (const coll of ['counters', 'notifications', 'ptws', 'ptw_public', 'actions', 'reports']) {
     const n = (real.match(new RegExp(`match /${coll}/\\{`, 'g')) ?? []).length;
     assert.equal(n, 1, `/${coll}/ has ${n} match blocks (a second one would be OR-ed with the first)`);
   }

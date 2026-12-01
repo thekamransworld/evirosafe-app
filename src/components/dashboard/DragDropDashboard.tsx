@@ -32,6 +32,7 @@ import { summarize, ymd } from '../../lib/actions/overdue';
 import React, {
   useState, useRef, useCallback, useMemo, useEffect,
 } from 'react';
+import { countsInStatistics } from '../../lib/incidents/model';
 import {
   BarChart2, AlertTriangle, CheckCircle2, Clock, Users,
   Shield, Leaf, Activity, BookOpen, Zap, FileText,
@@ -537,7 +538,9 @@ interface DragDropDashboardProps {
 }
 
 export const DragDropDashboard: React.FC<DragDropDashboardProps> = ({ onNavigate }) => {
-  const { reportList, ptwList, actionItems, trainingRecordList } = useDataContext();
+  const { reportList: allReports, ptwList, actionItems, trainingRecordList } = useDataContext();
+  // Drafts and cancelled reports are not incidents that happened: they stay out of every figure.
+  const reportList = useMemo(() => allReports.filter(countsInStatistics), [allReports]);
   const { activeOrg, usersList } = useAppContext();
 
   const [layout, setLayout]         = useState<LayoutItem[]>(loadLayout);

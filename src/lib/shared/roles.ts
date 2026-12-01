@@ -16,6 +16,8 @@ export const REVIEWERS: readonly Role[] = [
   'INSPECTOR', 'CUSTOM_SITE_LEAD',
 ];
 export const APPROVERS: readonly Role[] = ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER'];
+/** The people who triage and close incidents: the HSE function and the administrators. */
+export const HSE_STAFF: readonly Role[] = ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER'];
 /** May bypass a segregation-of-duties rule, in writing, with an audit flag. */
 export const OVERRIDERS: readonly Role[] = ['ADMIN', 'ORG_ADMIN'];
 /** Unrestricted by project: see every project of their organisation. */

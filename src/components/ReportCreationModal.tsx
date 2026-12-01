@@ -216,8 +216,13 @@ export const ReportCreationModal: React.FC<ReportCreationModalProps> = ({ isOpen
       }
 
       setUploadProgress('Saving report...');
-      await handleCreateReport({ ...formData, evidence_urls: realUrls });
-      
+      const saved = await handleCreateReport({ ...formData, evidence_urls: realUrls });
+      if (saved === false) {
+        // The reason has been shown as a message. The form stays open so nothing that was typed is lost.
+        setError('The report was not saved. Nothing you typed is lost: read the message, fix it if you can, and press the button again.');
+        return;
+      }
+
       onClose();
     } catch (err: any) {
       console.error("Submission error:", err);

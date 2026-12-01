@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test:ptw": "node scripts/run-tests.mjs ptw",
     "test:actions": "node scripts/run-tests.mjs actions",
+    "test:incidents": "node scripts/run-tests.mjs incidents",
     "test:all": "node scripts/run-tests.mjs all",
     "gen:rules": "node scripts/gen-rules.mjs",
     "check:rules": "node scripts/gen-rules.mjs --check",

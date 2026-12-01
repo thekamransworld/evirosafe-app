@@ -30,7 +30,10 @@ const TYPE_COLORS: Record<string, { color: string; bg: string }> = {
 const getType = (t: string) => TYPE_COLORS[t] || { color: '#6b7280', bg: 'rgba(107,114,128,0.08)' };
 
 const STATUS_CFG: Record<string, { label: string; color: string; bg: string }> = {
+  draft:               { label: 'Draft',               color: '#6b7280', bg: 'rgba(107,114,128,0.08)' },
   submitted:           { label: 'Submitted',          color: '#8b5cf6', bg: 'rgba(139,92,246,0.1)' },
+  investigation:       { label: 'Investigation',       color: '#f97316', bg: 'rgba(249,115,22,0.1)' },
+  pending_closure:     { label: 'Awaiting closure',    color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
   under_investigation: { label: 'Investigating',       color: '#f97316', bg: 'rgba(249,115,22,0.1)' },
   under_review:        { label: 'Under Review',        color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' },
   pending_action:      { label: 'Pending Action',      color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
@@ -71,6 +74,7 @@ const ReportCard: React.FC<{ report: Report; onClick: () => void }> = ({ report,
       <div className="pl-2">
         {/* Badges row */}
         <div className="flex items-center gap-2 mb-3 flex-wrap">
+          {(report as any).number && <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }} data-testid="report-number">{(report as any).number}</span>}
           <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
             style={{ background: typeCfg.bg, color: typeCfg.color }}>
             {report.type}
@@ -303,6 +307,7 @@ export const Reports: React.FC = () => {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                     <span className="text-xs font-semibold" style={{ color: typeCfg.color }}>{r.type}</span>
+                    {(r as any).number && <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }} data-testid="report-number">{(r as any).number}</span>}
                     <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: sCfg.bg, color: sCfg.color }}>{sCfg.label}</span>
                     <span className="text-xs font-semibold" style={{ color: risk.cssColor }}>{risk.level}</span>
                   </div>

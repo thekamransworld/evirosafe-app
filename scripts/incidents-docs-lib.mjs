@@ -1,0 +1,145 @@
+// Builds docs/INCIDENTS_SYSTEM.md from the model (src/lib/incidents/model.ts) and the generated rules text, so the
+// documentation cannot disagree with what the app and the database actually do. Pure: no file access.
+
+const cell = s => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const names = a => a.map(x => `\`${x}\``).join(', ');
+const roleList = roles => roles.map(r => r.replace(/_/g, ' ').toLowerCase()).join(', ');
+const stageLabel = (m, s) => m.STAGE_LABEL[s];
+
+const WHO = {
+  any: 'anyone with an allowed role',
+  reporter: 'the person who reported it',
+  reviewer: 'anyone with an allowed role EXCEPT the reporter',
+  investigator: 'the assigned investigator, or an approver',
+  closer: 'an approver who is NOT the reporter and did NOT record the investigation',
+};
+
+export function buildIncidentsDoc(m, rulesText = '') {
+  const steps = Object.values(m.STEPS);
+  const out = [];
+  const p = (...l) => out.push(...l);
+  const appliesTo = d => (d.onlyTypes ? `only ${d.onlyTypes.join(', ')}` : d.exceptTypes ? `not ${d.exceptTypes.join(', ')}` : 'every type');
+
+  p('# Incident reports',
+    '',
+    '> Generated from `src/lib/incidents/model.ts` and the generated Firestore rules. Do not edit by hand.',
+    '> Regenerate with `npm run gen:docs`; `npm run check:docs` fails if this file is out of date.',
+    '',
+    '## What it is',
+    '',
+    'One record for every incident, near miss, unsafe act or condition and observation reported on site, from the report to its closure.',
+    `Each has a number (\`${m.COUNTER.prefix}-YYYY-NNNN\`), moves through the stages below only by the steps below, and keeps a history nobody can rewrite.`,
+    'It lives in the `reports` collection, so everything that already reads reports (dashboards, KPIs, exports, root-cause analysis, an inspection finding converted into a report) keeps working.',
+    'It replaces the old status dropdown, which let anyone set any status, and the `capa[]` list inside a report as the place to work on actions: actions are in the unified Actions now.',
+    '',
+    '## Stages',
+    '',
+    '| Stage | Meaning |', '|---|---|',
+    ...m.STAGES.map(s => `| ${stageLabel(m, s)} (\`${s}\`) | ${cell(m.STAGE_HELP[s])} |`),
+    '',
+    'Drafts and cancelled reports stay in the register and in exports, but are not counted in KPIs, trends or dashboards.',
+    '',
+    '## Steps: who may do what',
+    '',
+    '| Step | From | To | Roles allowed | Who exactly | Written note | Applies to | Also changes |', '|---|---|---|---|---|---|---|---|',
+    ...steps.map(d => `| ${d.label} | ${d.from.map(s => stageLabel(m, s)).join(', ')} | ${d.to === 'SAME' ? '(stays)' : stageLabel(m, d.to)} | ${roleList(d.roles)} | ${WHO[d.actor]} | ${d.reason ? `required (at least ${d.minNote ?? m.MIN_REASON_CHARS} characters)` : 'no'} | ${appliesTo(d)} | ${d.writes.length ? names(d.writes) : ''} |`),
+    '',
+    '- **Segregation of duties.** Nobody takes their own report for review, triages it, or files it for the record, and nobody closes a report they reported. The person who recorded the investigation cannot close it either. Only the administrator override below can set this aside.',
+    `- **Administrator override.** The administrator roles (${roleList(m.OVERRIDERS)}) can do a step whose "who exactly" rule they do not meet, but only with a written justification of at least ${m.MIN_JUSTIFICATION_CHARS} characters. It is recorded in the history and flagged.`,
+    '- **Closing needs every linked action verified and closed.** An approver can pass this in writing (the same justification, also flagged). The database cannot check it, because a rule cannot look at other documents: the screen does.',
+    '- **A root-cause analysis (RCA) can be required.** When the triage says so, an investigation cannot be completed until it names the RCA it relied on. Nobody can pass this one. The database checks that an RCA is named, not that it exists.',
+    `- **Written notes** are at least ${m.MIN_REASON_CHARS} characters where a step needs one, and the investigation summary at least ${m.MIN_SUMMARY_CHARS}.`,
+    '- **Signed records.** Triage, completing the investigation and closing each stamp a record (who, the database\'s own time, what was decided). The person and the time cannot be set by the browser.',
+    '- **History** is append-only: the database refuses any write that changes or removes an earlier entry. Every entry names the person actually making the request, the stage before and after, and any override with its justification.',
+    '- **Times** (the stage times and the last change) are the database\'s own, never the device\'s.',
+    '',
+    '## Observations',
+    '',
+    `${m.NON_INCIDENT_TYPES.join(' and ')} are not incidents. They skip triage and investigation: an HSE person who did not report it files it for the record, with a note. An approver can still reopen a filed observation; it then goes to the investigation stage like any other report.`,
+    '',
+    '## Who may report, change and delete',
+    '',
+    `- Report: ${roleList(m.STAFF)}. A read-only client viewer cannot.`,
+    '- A filed report\'s content is not edited afterwards: the database accepts only the steps above. A correction goes in as a note.',
+    '- Delete: nobody, except the person who started a report that is still a draft. A submitted report is cancelled with a reason instead. An old report that has not been upgraded can be deleted by an administrator.',
+    '',
+    '## Fields',
+    '',
+    '| Field | Notes |', '|---|---|',
+    `| \`number\`, \`report_year\` | \`${m.COUNTER.prefix}-YYYY-NNNN\`, one counter per organisation per year, taken in the same transaction that creates the report, so a number is never skipped or reused |`,
+    `| \`type\` | ${m.REPORT_TYPES.map(t => `\`${t}\``).join(', ')} |`,
+    `| \`status\` | ${m.STAGES.map(s => `\`${s}\``).join(', ')} |`,
+    '| `reporter_id`, `creator_id`, `investigator_id` | users-collection document ids |',
+    '| `project_id` | required; decides who can see it |',
+    `| \`classification\` | ${m.CLASSIFICATIONS.map(c => `\`${c}\``).join(', ')} |`,
+    `| \`root_cause\` | ${m.ROOT_CAUSES.map(c => `\`${c}\``).join(', ')} |`,
+    `| \`triage\`, \`investigation\`, \`closure\` | signed records: \`{by, at, ...}\`. Triage: ${names(Object.keys(m.RECORD_FIELDS.triage))}. Investigation: ${names(Object.keys(m.RECORD_FIELDS.investigation))}. Closure: ${names(Object.keys(m.RECORD_FIELDS.closure))} |`,
+    '| `acknowledgements` | list of `{user_id, acknowledged_at}`, added one at a time by the person acknowledging |',
+    '| `history` | append-only list of what happened, by whom, with notes, overrides and changes |',
+    '| `stage_times`, `last_transition_at`, `updated_at` | database time |',
+    '| `upgraded` | only on reports made before the new system and upgraded in place |',
+    `| the report form's own fields | ${names(m.CONTENT_KEYS)}: stored as filed; the database accepts these on a new report and no others |`,
+    '',
+    '## Who is told',
+    '',
+    'Never the person who did the step. Only active people of the same organisation. A notification is private to its recipient.',
+    '',
+    '| After | Told |', '|---|---|',
+    ...Object.entries(m.NOTIFY).map(([step, who]) => `| ${step === 'create' ? 'Reported' : m.STEPS[step].label} | ${who.length ? who.map(w => m.AUDIENCE_LABEL[w]).join(', ') : '(nobody)'} |`),
+    '',
+    'There is no automatic reminder for a report that stays in a stage: that needs a scheduled server job, which this app does not have yet.',
+    '',
+    '## Defaults to confirm with the client\'s procedure',
+    '',
+    'These are reasonable starting points, not facts about the client. Change them in `model.ts` and the screens and the database follow.',
+    '',
+    `1. A root-cause analysis is required when the actual or the potential severity is ${m.RCA_SEVERITY_THRESHOLD} or more, or the classification is ${m.RCA_CLASSIFICATIONS.join(' or ')}.`,
+    `2. Severity uses the 1 to ${m.SEVERITY_MAX} consequence scale of the risk matrix, and the potential severity cannot be lower than the actual one.`,
+    `3. Who triages (takes for review, classifies, assigns): ${roleList(m.STEPS.start_review.roles)}, never the reporter.`,
+    `4. Who completes the investigation: the assigned investigator or an approver, with one of these roles: ${roleList(m.STEPS.complete_investigation.roles)}.`,
+    `5. Who closes: ${roleList(m.STEPS.close.roles)}, never the reporter and never the person who recorded the investigation.`,
+    `6. Who sends back, reopens or cancels: ${roleList(m.STEPS.cancel.roles)}, with a written reason.`,
+    '7. The reporter can withdraw a draft or submitted report with a reason (it becomes cancelled, it is not deleted).',
+    '8. Closing needs every linked action verified and closed; an approver can pass this in writing.',
+    `9. The investigation summary is at least ${m.MIN_SUMMARY_CHARS} characters.`,
+    `10. Anyone with a staff role (${roleList(m.STAFF)}) can acknowledge receipt, once.`,
+    `11. The report types that are observations, not incidents: ${m.NON_INCIDENT_TYPES.join(', ')}.`,
+    '12. No statutory reporting deadlines are tracked. They depend on the authorities and the client\'s rules, which have not been provided.',
+    '13. A filed observation can be reopened by an approver, and then follows the investigation route. If an observation turns out to be an incident, the alternative is to report it again as an incident.',
+    '',
+    '## Upgrade of reports made before the new system',
+    '',
+    'Until an administrator upgrades them, old reports (no number) can be read but not moved through the workflow, and nobody except an administrator can delete them. Run once, from the project folder. Use your real login email in place of YOUR_ADMIN_EMAIL (no `<` `>` brackets: Windows treats them as redirection).',
+    '',
+    '```',
+    'node scripts/upgrade-incidents.mjs --email YOUR_ADMIN_EMAIL            # dry run: reads and reports only',
+    'node scripts/upgrade-incidents.mjs --email YOUR_ADMIN_EMAIL --apply    # writes, after you type UPGRADE',
+    '```',
+    '',
+    'Each old report is upgraded in place, once. It keeps every field it has and gains a number (oldest first, by when it was made, not when the event happened), a first history entry saying it was upgraded, and database-stamped times. Its status, text, evidence and old audit trail are not touched. Each report is one transaction together with its number, so a number is never skipped or reused, and a run that stopped half way can be run again.',
+    '',
+    `The dry run lists what it would skip and why: a report whose status is not one of ${m.STAGES.map(s => `\`${s}\``).join(', ')}, and a report that already has a \`history\` field (which the upgrade would replace). They are left for a person to look at.`,
+    '',
+    'Deploy order: publish the new rules and the new app together, then run the upgrade straight away. Between the two, old reports are read-only.',
+    '',
+    '## What the database enforces, and what it does not',
+    '');
+  const hdr = /\/\/ ENFORCED HERE[\s\S]*?(?=\n\s*\/\/ >>>|\n\s*function)/.exec(rulesText);
+  if (hdr) {
+    const text = hdr[0].split('\n').map(l => l.replace(/^\s*\/\/ ?/, '')).join('\n').trim();
+    p('```', text, '```', '');
+  } else {
+    p('(See the header of the INCIDENTS section in `firestore.rules`.)', '');
+  }
+  p('## Known limits',
+    '',
+    '- **Injury details are readable by everyone who can read the report**, including a read-only client viewer. Restricting them needs a separate private document and is a later step.',
+    '- **A draft is readable by everyone who can read the project\'s reports.** The app has no screen that saves a draft yet; reports are submitted when they are made.',
+    '- **Evidence photos** are stored as links to the upload service. These rules do not control who can open them.',
+    '- The dashboards and KPI screens still estimate man-hours (workers times average hours) instead of reading the Man-Hours log, so the injury rates they show are estimates. That is a later step.',
+    '- A report reopened after an upgrade (an old report that was closed) has no triage record, so no root-cause analysis is required of it automatically, and it has no investigator until an HSE person names one.',
+    '- The rules cannot check that the investigator is a real person of the organisation, or that the number printed on a report equals its counter value (only its format).',
+    '- The Firestore emulator cannot run in this setup, so the rules are tested with the in-repo interpreter (`tests/helpers/rulesSim.ts`) and by deploying; the first real use on the live database is the final test.',
+    '');
+  return out.join('\n');
+}

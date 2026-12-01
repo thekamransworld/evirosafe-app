@@ -47,6 +47,7 @@ import {
   type SheetConfig,
 } from '../../lib/exportUtils';
 import { calculateKpiSnapshot } from '../../lib/kpiCalculations';
+import { countsInStatistics } from '../../lib/incidents/model';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -143,18 +144,17 @@ const EXPORT_MODULES: ExportModule[] = [
     category: 'Safety',
     formats: ['csv', 'excel', 'pdf'],
     columns: [
-      { key: 'id',            label: 'Report ID',     width: 14 },
-      { key: 'incident_date', label: 'Date',          width: 12, format: (v) => fmtDate(v) },
-      { key: 'incident_type', label: 'Type',          width: 18 },
-      { key: 'severity',      label: 'Severity',      width: 14 },
-      { key: 'location',      label: 'Location',      width: 20 },
-      { key: 'status',        label: 'Status',        width: 12 },
-      { key: 'description',   label: 'Description',   width: 40 },
-      { key: 'lost_days',     label: 'Lost Days',     width: 10 },
-      { key: 'created_at',    label: 'Reported',      width: 14, format: (v) => fmtDate(v) },
+      { key: 'number',      label: 'Report No.',  width: 16, format: (v, row) => v || row.id },
+      { key: 'occurred_at', label: 'Date',        width: 12, format: (v) => fmtDate(v) },
+      { key: 'type',        label: 'Type',        width: 22 },
+      { key: 'status',      label: 'Status',      width: 14 },
+      { key: 'location',    label: 'Location',    width: 22, format: (v) => (v && typeof v === 'object' ? (v.text || '') : String(v ?? '')) },
+      { key: 'description', label: 'Description', width: 40 },
+      { key: 'reported_at', label: 'Reported',    width: 14, format: (v) => fmtDate(v) },
     ],
+    // Every report in the period, whatever its status (the register); statistics leave out drafts and cancelled ones.
     getData: (ctx) =>
-      ctx.reportList.filter((r) => inRange(r.incident_date || r.created_at, ctx.periodRange)),
+      ctx.reportList.filter((r) => inRange(r.occurred_at || r.reported_at, ctx.periodRange)),
   },
 
   {
@@ -424,7 +424,7 @@ export const DataExportHub: React.FC = () => {
   );
 
   const snapshot = useMemo(() => calculateKpiSnapshot({
-    reports: reportList,
+    reports: reportList.filter(countsInStatistics),
     totalManHours: ((activeOrg as any)?.employee_count ?? 50) * 176 * 12,
     totalWorkers:  (activeOrg as any)?.employee_count ?? 50,
     period:        periodRange,

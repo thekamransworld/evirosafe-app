@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { countsInStatistics } from '../lib/incidents/model';
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid,
@@ -126,7 +127,7 @@ export const HseStatistics: React.FC = () => {
   const [scopeProjectId, setScopeProjectId] = useState<string>('all');
   const [isExporting, setIsExporting] = useState(false);
 
-  const reportList     = useMemo(() => scopeProjectId === 'all' ? allReports     : allReports.filter(r => r.project_id === scopeProjectId), [allReports, scopeProjectId]);
+  const reportList     = useMemo(() => allReports.filter(countsInStatistics).filter(r => scopeProjectId === 'all' || r.project_id === scopeProjectId), [allReports, scopeProjectId]);
   const inspectionList = useMemo(() => scopeProjectId === 'all' ? allInspections : allInspections.filter(i => i.project_id === scopeProjectId), [allInspections, scopeProjectId]);
   const ptwList        = useMemo(() => scopeProjectId === 'all' ? allPtws        : allPtws.filter(p => p.project_id === scopeProjectId), [allPtws, scopeProjectId]);
 

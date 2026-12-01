@@ -37,6 +37,7 @@ import { cleanAttendance } from './lib/certificates';
 // --- PERMITS TO WORK ---
 import { usePtwController, type PtwController } from './hooks/usePtwController';
 import { useActionsController, type ActionsController } from './hooks/useActionsController';
+import { useIncidentsController, type IncidentsController } from './hooks/useIncidentsController';
 import {
   closeSessionAndIssueCertificates, issueCertificatesForSession, issueCertificateForExistingRecord, revokeCertificate, describeCertificateError,
 } from './services/certificateService';
@@ -437,8 +438,8 @@ interface DataContextType {
   
   handleCreateProject: (data: any) => void;
   handleUpdateProject: (projectId: string, updates: Partial<Project>) => void;
-  handleCreateReport: (data: any) => void;
-  handleStatusChange: (id: string, status: any) => void;
+  /** Resolves to true when the report was saved. On false the reason has already been shown to the person. */
+  handleCreateReport: (data: any) => Promise<boolean>;
   handleAcknowledgeReport: (id: string) => void;
   handleUpdateInspection: (data: any, action?: any) => void;
   // Permits to work: see src/hooks/usePtwController.ts
@@ -521,6 +522,11 @@ interface DataContextType {
   actionOrgId: ActionsController['actionOrgId'];
   actionProjectIds: ActionsController['actionProjectIds'];
   actionsReady: ActionsController['actionsReady'];
+  // Incident reports: see src/hooks/useIncidentsController.ts
+  handleCreateIncident: IncidentsController['handleCreateIncident'];
+  handleIncidentStep: IncidentsController['handleIncidentStep'];
+  gateContextFor: IncidentsController['gateContextFor'];
+  incidentsReady: IncidentsController['incidentsReady'];
   handleDeletePlan: (id: string) => void;
   handleDeleteRams: (id: string) => void;
   handleDeleteTbt: (id: string) => void;
@@ -586,6 +592,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const actionsController = useActionsController({
         uid: currentUser?.uid ?? null,
         actionItems, setActionItems, usersList, toast,
+    });
+
+    // Incident reports: live list, create, and the workflow steps.
+    const incidentsController = useIncidentsController({
+        actor: actionsController.actionActor,
+        orgId: actionsController.actionOrgId,
+        projectIds: actionsController.actionProjectIds,
+        identityReady: !!actionsController.actionActor,
+        reportList: reportList as any, setReportList: setReportList as any,
+        usersList, actionItems, rcaRecords: rcaRecords as any, toast,
     });
 
     useEffect(() => {
@@ -828,27 +844,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     // --- CREATE HANDLERS ---
-    const handleCreateReport = async (reportData: any) => {
-        const newReport = {
-            ...reportData,
-            id: `rep_${Date.now()}`,
-            org_id: activeOrg.id,
-            reporter_id: activeUser?.id || 'unknown',
-            status: 'submitted',
-            audit_trail: [{ user_id: activeUser?.id || 'system', timestamp: new Date().toISOString(), action: 'Report Created' }],
-            capa: [],
-            acknowledgements: []
-        };
-        setReportList(prev => [newReport, ...prev]);
-        try { 
-            await setDoc(doc(db, 'reports', newReport.id), newReport); 
-            await notifyRole(activeOrg.id, 'HSE_MANAGER', `New ${newReport.type} reported by ${activeUser?.name}`, 'warning', { type: 'incident_submitted', title: 'New incident report', link_page: 'reports', link_id: newReport.id });
-            toast.success("Report saved."); 
-        } catch (e) {
-            console.error(e);
-            toast.error("Failed to save report.");
-            setReportList(prev => prev.filter(r => r.id !== newReport.id));
-        }
+    // Incident reports are numbered, stamped and checked by the database: see src/lib/incidents and the INCIDENTS
+    // section of firestore.rules. The live list updates reportList when the write lands.
+    const handleCreateReport = async (reportData: any): Promise<boolean> => {
+        const r = await incidentsController.handleCreateIncident(reportData);
+        return r.ok === true;
     };
 
     const handleCreateInspection = async (data: any) => {
@@ -1251,17 +1251,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try { await setDoc(doc(db, 'checklist_templates', newTemplate.id), newTemplate); toast.success("Template created."); } catch (e) { console.error(e); toast.error("Failed to create template."); setChecklistTemplates(prev => prev.filter(t => t.id !== newTemplate.id)); }
     };
 
-    const handleStatusChange = async (id: string, status: any) => {
-        const previous = reportList.find(r => r.id === id);
-        setReportList(prev => prev.map(r => r.id === id ? { ...r, status } : r));
-        try {
-            await updateDB('reports', id, { status });
-        } catch (e) {
-            toast.error("Failed to update status.");
-            if (previous) setReportList(prev => prev.map(r => r.id === id ? previous : r));
-        }
-    };
-
     const handleUpdateInspection = async (inspection: any, action?: any) => {
         let updatedInspection = { ...inspection };
         if (action === 'submit') updatedInspection.status = 'Submitted';
@@ -1358,18 +1347,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const handleAcknowledgeReport = async (id: string) => {
-        const report = reportList.find(r => r.id === id);
-        if (report) {
-            const previousAcks = report.acknowledgements;
-            const newAcks = [...report.acknowledgements, { user_id: activeUser?.id || '', acknowledged_at: new Date().toISOString() }];
-            setReportList(prev => prev.map(r => r.id === id ? { ...r, acknowledgements: newAcks } : r));
-            try {
-                await updateDB('reports', id, { acknowledgements: newAcks });
-            } catch (e) {
-                toast.error("Failed to record acknowledgement.");
-                setReportList(prev => prev.map(r => r.id === id ? { ...r, acknowledgements: previousAcks } : r));
-            }
-        }
+        await incidentsController.handleIncidentStep(id, 'acknowledge');
     };
 
     const handleCreateOrUpdateCourse = async (c: any) => {
@@ -1691,8 +1669,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         processingActivities, dataBreaches, complianceTracking, rcaRecords, siteAccessLogs,
         manHoursEntries, audits,
         setInspectionList, setChecklistRunList, setPtwList, setActionItems,
-        handleCreateProject, handleUpdateProject, handleCreateReport, handleStatusChange, handleAcknowledgeReport,
-        handleUpdateInspection, ...ptwController, ...actionsController, handleCreatePlan, handleUpdatePlan, handlePlanStatusChange,
+        handleCreateProject, handleUpdateProject, handleCreateReport, handleAcknowledgeReport,
+        handleUpdateInspection, ...ptwController, ...actionsController, ...incidentsController, handleCreatePlan, handleUpdatePlan, handlePlanStatusChange,
         handleCreateRams, handleUpdateRams, handleRamsStatusChange, handleCreateTbt, handleUpdateTbt,
         handleCreateOrUpdateCourse, handleScheduleSession, handleCloseSession, handleSaveSessionAttendance, handleIssueSessionCertificates, handleIssueCertificate, handleRevokeCertificate,
         handleCreateInspection,

@@ -16,6 +16,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { countsInStatistics } from '../../lib/incidents/model';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -203,7 +204,9 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
   workerCountOverride,
   industry = 'Construction',
 }) => {
-  const { reportList, tbtList, inspectionList, actionItems } = useDataContext();
+  const { reportList: allReports, tbtList, inspectionList, actionItems } = useDataContext();
+  // Drafts and cancelled reports are not incidents that happened: they stay out of every figure.
+  const reportList = useMemo(() => allReports.filter(countsInStatistics), [allReports]);
   const { activeOrg } = useAppContext();
 
   const [period, setPeriod] = useState<Period>('YTD');

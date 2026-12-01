@@ -135,6 +135,7 @@ import GdprControls           from './components/settings/GdprControls';
 // ─────────────────────────────────────────────────────────────────────────────
 // Original modals (unchanged)
 // ─────────────────────────────────────────────────────────────────────────────
+import { wizardToContent } from './lib/incidents/wizard';
 import { ReportCreationModal }     from './components/ReportCreationModal';
 import { ReportDetailModal }       from './components/ReportDetailModal';
 import { PtwCreationModal }        from './components/PtwCreationModal';
@@ -182,7 +183,7 @@ const GlobalModals: React.FC<{ onInvestigate: (report: any) => void }> = ({ onIn
   } = useModalContext();
 
   const {
-    handleCreateReport, handleStatusChange, handleAcknowledgeReport,
+    handleCreateReport, handleAcknowledgeReport,
     ptwList,
     handleCreatePlan, handlePlanStatusChange, handleUpdatePlan,
     handleCreateRams, handleRamsStatusChange, handleUpdateRams,
@@ -213,7 +214,6 @@ const GlobalModals: React.FC<{ onInvestigate: (report: any) => void }> = ({ onIn
           users={usersList}
           activeUser={activeUser}
           onClose={() => setSelectedReport(null)}
-          onStatusChange={handleStatusChange}
           onAcknowledgeReport={handleAcknowledgeReport}
           onInvestigate={(report) => { setSelectedReport(null); onInvestigate(report); }}
         />
@@ -702,7 +702,7 @@ const AppContent: React.FC = () => {
       {showIncidentWizard && (
         <IncidentWizard
           onComplete={(data) => {
-            handleCreateReport(data);
+            handleCreateReport(wizardToContent(data));
             setShowIncidentWizard(false);
           }}
           onCancel={() => setShowIncidentWizard(false)}
