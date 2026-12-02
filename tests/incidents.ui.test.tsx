@@ -17,6 +17,7 @@ import { IncidentWorkflow } from '../src/components/incidents/IncidentWorkflow';
 import { IncidentHistory } from '../src/components/incidents/IncidentHistory';
 import { ReportDetailModal } from '../src/components/ReportDetailModal';
 import { Reports } from '../src/components/Reports';
+import { InjuryNote, InjuryRows, initialInjuryState } from '../src/components/incidents/InjuryDetails';
 import { ToastProvider } from '../src/components/ui/Toast';
 
 (globalThis as any).window = { location: { href: 'http://localhost/' }, confirm: () => true };
@@ -301,4 +302,60 @@ test('guard: every statistics screen leaves out drafts and cancelled reports', (
   const hub = source('src/components/export/DataExportHub.tsx');
   assert.match(hub, /inRange\(r\.occurred_at \|\| r\.reported_at, ctx\.periodRange\)/);
   assert.ok(!hub.includes('incident_date'), 'no column or filter on a field that reports do not have');
+});
+
+// ─── private injury details ───────────────────────────────────────────────
+
+test('injury details: where it starts, and what is said while loading, when restricted, or when it fails', () => {
+  const rep = { id: 'r1', number: 'INC-2026-0007', reporter_id: 'w', investigator_id: 'inv' };
+  assert.deepEqual(initialInjuryState({ ...rep, number: undefined }, people.admin), { state: 'none' }, 'an old report keeps its details inside the report');
+  assert.deepEqual(initialInjuryState(null, people.admin), { state: 'none' });
+  assert.deepEqual(initialInjuryState(rep, people.viewer), { state: 'restricted' });
+  assert.deepEqual(initialInjuryState(rep, people.creator), { state: 'restricted' }, 'a supervisor who is not the investigator');
+  assert.deepEqual(initialInjuryState(rep, null), { state: 'restricted' });
+  for (const who of ['worker', 'reviewer', 'approver', 'orgAdmin', 'admin'] as Who[]) assert.deepEqual(initialInjuryState(rep, people[who]), { state: 'loading' }, who);
+  assert.deepEqual(initialInjuryState(rep, { id: 'inv', role: 'SUPERVISOR' }), { state: 'loading' }, 'the investigator');
+
+  const note = (state: any, type?: string) => rts(<InjuryNote state={state} type={type} />);
+  assert.ok(note({ state: 'loading' }, 'Lost Time Injury (LTI)').includes('Loading injury details'));
+  const restricted = note({ state: 'restricted' }, 'Lost Time Injury (LTI)');
+  assert.ok(restricted.includes('data-testid="injury-restricted"') && restricted.includes('Injury details are restricted to HSE staff, the reporter and the investigator.'));
+  const failed = note({ state: 'error', reason: 'The live connection dropped.' }, 'Accident');
+  assert.ok(failed.includes('data-testid="injury-error"') && failed.includes('The live connection dropped.'));
+  for (const state of [{ state: 'ready', injury: {} }, { state: 'none' }]) assert.equal(note(state, 'Lost Time Injury (LTI)'), '', state.state);
+  // a report with no injury section never says anything about injuries
+  for (const state of [{ state: 'loading' }, { state: 'restricted' }, { state: 'error', reason: 'x' }]) {
+    assert.equal(note(state, 'Near Miss'), '', state.state); assert.equal(note(state, undefined), '');
+  }
+});
+
+test('injury rows: the right rows or note for each person, and an old report still shows what it carries', () => {
+  const Row = ({ label, value }: { label: string; value: string }) => <p data-testid="row">{label}: {value}</p>;
+  const draw = (doc: any, who: Who | null) => rts(<InjuryRows report={doc} actor={who ? people[who] : null} Row={Row} />);
+  const injuryDoc = (over: Record<string, any> = {}) => report('submitted', { type: 'Lost Time Injury (LTI)', details: {}, ...over });
+  // a new report: the details are not in it. Someone who may not read the document is told so; someone who may sees it loading
+  for (const who of ['viewer', 'creator'] as Who[]) { const h = draw(injuryDoc(), who); assert.ok(h.includes('data-testid="injury-restricted"') && !h.includes('data-testid="row"'), who); }
+  for (const who of ['worker', 'reviewer', 'approver', 'orgAdmin', 'admin'] as Who[]) { const h = draw(injuryDoc(), who); assert.ok(h.includes('data-testid="injury-loading"') && !h.includes('data-testid="row"'), who); }
+  assert.ok(draw(injuryDoc({ investigator_id: 'creator' }), 'creator').includes('data-testid="injury-loading"'), 'the investigator');
+  assert.ok(draw(injuryDoc(), null).includes('injury-restricted'), 'nobody signed in');
+  // an old report still carries its details inside it, and they show to anyone who could already read them
+  const old = injuryDoc({ number: undefined, details: { person_name: 'Omar Old', nature_of_injury: 'Burn', unrelated: 'x' } });
+  for (const who of ['viewer', 'reviewer', 'worker'] as Who[]) {
+    const h = draw(old, who);
+    assert.ok(h.includes('Injured person: Omar Old') && h.includes('Nature of injury: Burn'), who);
+    assert.ok(!h.includes('unrelated') && !h.includes('injury-restricted'), `${who}: nothing else, and no note for an old report`);
+  }
+  // numbered but upgraded from an old report: its details are still inside it until they are moved
+  const upgraded = injuryDoc({ upgraded: true, details: { person_name: 'Omar Old' } });
+  assert.ok(draw(upgraded, 'reviewer').includes('Injured person: Omar Old'));
+  // other report types say nothing about injuries
+  for (const who of WHO) { const h = draw(report('submitted'), who); assert.ok(!h.includes('injury-') && !h.includes('data-testid="row"'), who); }
+});
+
+test('guard: the detail modal reads injury details from the private document, not from the report', () => {
+  const src = source('src/components/ReportDetailModal.tsx');
+  assert.ok(!src.includes('(report.details as any)?.person_name') && !src.includes('nature_of_injury'), 'no direct read of injury fields');
+  assert.match(src, /<InjuryRows report=\{report as any\} actor=\{activeUser as any\} Row=\{InjuryRow\} \/>/);
+  // and a screen that shows the Overview renders it for every person and report without failing
+  for (const who of WHO) assert.doesNotThrow(() => modal(who, report('submitted', { type: 'Lost Time Injury (LTI)', details: {} })), who);
 });

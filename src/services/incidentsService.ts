@@ -22,7 +22,8 @@ import {
   LEGACY_MESSAGE, canReport, prepareTransition, validateNewReport,
   type ActorLike, type GateContext, type IncidentDoc, type LogEntry, type StepFields,
 } from '../lib/incidents/engine';
-import type { StepId } from '../lib/incidents/model';
+import { PRIVATE_COLLECTION, type StepId } from '../lib/incidents/model';
+import { buildPrivateDoc, splitPrivate, type Injury } from '../lib/incidents/private';
 import { buildNewReport, planTransitionWrite } from '../lib/incidents/writes';
 import { planNotifications, type NotifyStep, type NotifyUser } from '../lib/incidents/notify';
 import { writeNotifications } from './notificationService';
@@ -100,6 +101,8 @@ export async function createIncident(req: CreateIncidentInput): Promise<CreateOu
     const checked = validateNewReport(req.content);
     if (checked.ok === false) return { ok: false, reason: checked.problems.join(' ') };
 
+    // Who was injured and how is personal data: it leaves the report and goes into a private document of its own.
+    const split = splitPrivate(checked.value);
     const now = Date.now();
     const year = new Date(now).getFullYear();
     const status = req.status ?? 'submitted';
@@ -109,10 +112,14 @@ export async function createIncident(req: CreateIncidentInput): Promise<CreateOu
     await runTransaction(db, async tx => {
       const snap = await tx.get(counterRef);
       const n = (snap.exists() ? Number(snap.data().value) : 0) + 1;
-      const built = buildNewReport({ orgId: req.orgId, actor: req.actor, content: checked.value, status, year, n, now });
+      const built = buildNewReport({ orgId: req.orgId, actor: req.actor, content: split.content, status, year, n, now });
       if (snap.exists()) tx.update(counterRef, { value: n });
       else tx.set(counterRef, built.counter);
       tx.set(ref, toFirestore(built.report));
+      // the same transaction: the report and its private injury document exist together or not at all
+      if (split.injury) {
+        tx.set(doc(db, PRIVATE_COLLECTION, ref.id), buildPrivateDoc({ orgId: req.orgId, projectId: String(split.content.project_id), reportId: ref.id, reporterId: req.actor.id, injury: split.injury }));
+      }
     });
 
     const read = await readReport(ref.id);
@@ -122,6 +129,30 @@ export async function createIncident(req: CreateIncidentInput): Promise<CreateOu
   } catch (e) {
     logIncidentError('create report', e, { actor: { id: req.actor.id, role: req.actor.role }, orgId: req.orgId, projectId: req.content?.project_id });
     return { ok: false, reason: describeIncidentError(e) };
+  }
+}
+
+// ─── private injury details ───────────────────────────────────────────────
+
+export type InjuryRead =
+  | { state: 'ready'; injury: Injury }
+  | { state: 'none' }
+  | { state: 'restricted' }
+  | { state: 'error'; reason: string };
+
+/** Reads a report's private injury document. The database decides who may: a refusal means "restricted", not a fault. */
+export async function readInjuryDetails(reportId: string): Promise<InjuryRead> {
+  try {
+    const snap = await getDocFromServer(doc(db, PRIVATE_COLLECTION, reportId));
+    if (!snap.exists()) return { state: 'none' };
+    const raw = (snap.data() as { injury?: unknown }).injury;
+    const injury: Injury = {};
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') injury[k] = v;
+    return { state: 'ready', injury };
+  } catch (e) {
+    if ((e as { code?: string })?.code === 'permission-denied') return { state: 'restricted' };
+    logIncidentError('read injury details', e, { reportId });
+    return { state: 'error', reason: describeIncidentError(e) };
   }
 }
 

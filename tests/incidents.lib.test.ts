@@ -14,6 +14,7 @@ import {
 import { buildNewReport, planTransitionWrite } from '../src/lib/incidents/writes';
 import { planNotifications, type NotifyStep, type NotifyUser } from '../src/lib/incidents/notify';
 import { wizardToContent } from '../src/lib/incidents/wizard';
+import { buildPrivateDoc, canSeeInjury, injuryRows, splitPrivate } from '../src/lib/incidents/private';
 import { buildNotification, NOTIFICATION_KEYS, NOTIFICATION_REQUIRED } from '../src/lib/shared/notifications';
 import { formatNumber } from '../src/lib/shared/counters';
 import { SERVER_TIME } from '../src/lib/shared/writes';
@@ -620,4 +621,83 @@ test('docs: docs/INCIDENTS_SYSTEM.md is what the model and the rules generate', 
   assert.ok(want.includes(`severity is ${M.RCA_SEVERITY_THRESHOLD} or more`), 'the RCA default is stated');
   assert.ok(want.includes('ENFORCED HERE') && want.includes('NOT ENFORCED'), 'what the database does and does not enforce');
   assert.ok(!/@[a-z0-9-]+\.[a-z]/i.test(want), 'no email address in the documentation');
+});
+
+// ─── private injury details ───────────────────────────────────────────────
+
+test('private injury: the model says which fields, the form and the wizard use only those, and nothing personal is left behind', () => {
+  assert.equal(M.PRIVATE_COLLECTION, 'report_private');
+  assert.deepEqual([...M.PRIVATE_DOC_KEYS].sort(), ['injury', 'org_id', 'project_id', 'report_id', 'reporter_id']);
+  assert.equal(M.MAX.injury, 500);
+  assert.ok(M.INJURY_TYPES.every(t => (M.REPORT_TYPES as readonly string[]).includes(t)));
+  // every field the form puts in an injury report's details is private; no other type's details carry any
+  for (const type of M.REPORT_TYPES) {
+    const keys = Object.keys(detailsFor(type));
+    const priv = keys.filter(k => (M.PRIVATE_DETAIL_KEYS as readonly string[]).includes(k));
+    if (M.INJURY_TYPES.includes(type)) assert.deepEqual([...keys].sort(), [...priv].sort(), `${type}: all of its details are injury details`);
+    else assert.deepEqual(priv, [], `${type}: no injury details`);
+  }
+  // the wizard's injury answers are private too
+  const wiz = wizardToContent({ incident_type: 'Lost Time Injury', project_id: 'proj', description: 'x', injured_person: 'Omar', injury_type: 'Sprain', body_part: 'Ankle' }).details as Record<string, unknown>;
+  const split = splitPrivate({ details: wiz });
+  assert.deepEqual(Object.keys(split.injury!).sort(), ['body_part', 'injured_person', 'injury_type']);
+  assert.deepEqual(Object.keys(split.content.details as object).filter(k => ['injured_person', 'injury_type', 'body_part'].includes(k)), []);
+  assert.deepEqual([...M.PRIVATE_READER_ROLES], [...M.HSE_STAFF]);
+});
+
+test('private injury: splitting a report', () => {
+  const full = { type: 'Lost Time Injury (LTI)', description: 'x', details: { ...detailsFor('Lost Time Injury (LTI)'), person_name: 'Omar', extra_note: 'stays' } };
+  const before = JSON.stringify(full);
+  const { content: rest, injury } = splitPrivate(full);
+  assert.equal(JSON.stringify(full), before, 'the input is not changed');
+  assert.deepEqual(rest.details, { extra_note: 'stays' });
+  assert.deepEqual(injury, { person_name: 'Omar', designation: '', nature_of_injury: 'Other', body_part_affected: '', treatment_given: '' }, 'empty values count: the document exists for every report with an injury section');
+  assert.equal(rest.type, 'Lost Time Injury (LTI)');
+  const near = { details: { potential_consequence: 'x' } };
+  assert.deepEqual(splitPrivate(near), { content: near, injury: null });
+  assert.deepEqual(splitPrivate({ type: 'x' } as any), { content: { type: 'x' }, injury: null });
+  assert.equal(splitPrivate({ details: 'not a map' } as any).injury, null);
+  assert.equal(splitPrivate({ details: ['a'] } as any).injury, null);
+  // null values are dropped; if that leaves nothing there is no private document, and the report is clean
+  const nulls = splitPrivate({ details: { person_name: null, designation: undefined, keep: 1 } } as any);
+  assert.equal(nulls.injury, null); assert.deepEqual(nulls.content.details, { keep: 1 });
+  // non-text values become text (validation refuses them earlier; this only keeps the split total)
+  assert.deepEqual(splitPrivate({ details: { designation: 5 } } as any).injury, { designation: '5' });
+});
+
+test('private injury: the document, who may read it, and how the fields are shown', () => {
+  const inj = { person_name: 'Omar' };
+  const doc = buildPrivateDoc({ orgId: 'org1', projectId: 'proj', reportId: 'r1', reporterId: 'w', injury: inj });
+  assert.deepEqual(doc, { org_id: 'org1', project_id: 'proj', report_id: 'r1', reporter_id: 'w', injury: { person_name: 'Omar' } });
+  assert.deepEqual(Object.keys(doc).sort(), [...M.PRIVATE_DOC_KEYS].sort());
+  assert.notEqual(doc.injury, inj, 'a copy');
+
+  const report = { reporter_id: 'w', investigator_id: 'inv' };
+  for (const role of ALL_ROLES) {
+    const hse = (M.HSE_STAFF as readonly string[]).includes(role);
+    assert.equal(canSeeInjury(report, { id: 'x', role }), hse, `${role} who is nobody to the report`);
+    assert.equal(canSeeInjury(report, { id: 'w', role }), true, `${role} who reported it`);
+    assert.equal(canSeeInjury(report, { id: 'inv', role }), true, `${role} who investigates it`);
+  }
+  assert.equal(canSeeInjury(report, null), false); assert.equal(canSeeInjury(report, undefined), false);
+  assert.equal(canSeeInjury({}, { id: '', role: 'WORKER' }), false, 'an empty id matches nothing');
+  assert.equal(canSeeInjury({ reporter_id: '' }, { id: '', role: 'WORKER' }), false);
+
+  const rows = (o: any) => injuryRows(o).map(r => [r.label, r.value]);
+  assert.deepEqual(rows({ person_name: ' Omar ', designation: 'Rigger', nature_of_injury: 'Sprain', body_part_affected: 'Ankle', treatment_given: 'Ice' }),
+    [['Injured person', 'Omar'], ['Designation', 'Rigger'], ['Nature of injury', 'Sprain'], ['Body part affected', 'Ankle'], ['Treatment given', 'Ice']]);
+  assert.deepEqual(rows({ injured_person: 'Lena', injury_type: 'Cut', body_part: 'Hand' }), [['Injured person', 'Lena'], ['Nature of injury', 'Cut'], ['Body part affected', 'Hand']], 'the wizard\'s names show the same way');
+  assert.deepEqual(injuryRows({ person_name: 'Omar', injured_person: 'Other' }).map(r => r.value), ['Omar'], 'the form\'s name wins');
+  assert.deepEqual(rows({ person_name: '  ', designation: 5, nature_of_injury: null, other: 'x' }), [], 'empty, non-text and unknown fields are not shown');
+  assert.deepEqual(rows(null), []); assert.deepEqual(rows(undefined), []);
+});
+
+test('new report: injury values must be short text', () => {
+  const problems = (details: Record<string, unknown>) => { const r = validateNewReport({ ...content(), type: 'Lost Time Injury (LTI)', details }); return r.ok ? [] : (r as any).problems; };
+  assert.deepEqual(problems({ person_name: 'Omar' }), []);
+  assert.deepEqual(problems({ person_name: 5 }), ['The injury detail "person name" must be text of at most 500 characters.']);
+  assert.deepEqual(problems({ body_part: 'x'.repeat(M.MAX.injury + 1) }), ['The injury detail "body part" must be text of at most 500 characters.']);
+  assert.deepEqual(problems({ designation: 'x'.repeat(M.MAX.injury) }), [], 'exactly the limit');
+  assert.deepEqual(problems({ person_name: null }), [], 'null is nothing');
+  assert.deepEqual(problems({ other: 5 }), [], 'only injury fields are held to this');
 });

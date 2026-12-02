@@ -5,6 +5,7 @@ import { RiskMatrixDisplay } from './RiskMatrixDisplay';
 import { AuditTrail } from './AuditTrail';
 import { IncidentWorkflow } from './incidents/IncidentWorkflow';
 import { IncidentHistory } from './incidents/IncidentHistory';
+import { InjuryRows } from './incidents/InjuryDetails';
 import { useAppContext, useDataContext } from '../contexts';
 import { LinkedActions } from './actions/LinkedActions';
 import { generateReportSummary } from '../services/geminiService';
@@ -81,6 +82,8 @@ const DetailRow: React.FC<{ label: string; value: React.ReactNode; icon?: React.
     </div>
   </div>
 );
+
+const InjuryRow: React.FC<{ label: string; value: string }> = ({ label, value }) => <DetailRow label={label} icon={UserIcon} value={value} />;
 
 // ─── CAPA row ─────────────────────────────────────────────────────────────────
 
@@ -263,12 +266,8 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                 <div>
                   <DetailRow label="Reporter"      icon={UserIcon}   value={getUser(report.reporter_id)?.name} />
                   <DetailRow label="Classification" icon={Tag}       value={report.classification || 'To Be Determined'} />
-                  {(report.details as any)?.person_name && (
-                    <DetailRow label="Injured Person" icon={UserIcon} value={(report.details as any).person_name} />
-                  )}
-                  {(report.details as any)?.nature_of_injury && (
-                    <DetailRow label="Nature of Injury" icon={Activity} value={(report.details as any).nature_of_injury} />
-                  )}
+                  {/* Who was injured and how is read from a private document, only for people who may read it. */}
+                  <InjuryRows report={report as any} actor={activeUser as any} Row={InjuryRow} />
                 </div>
               </div>
 

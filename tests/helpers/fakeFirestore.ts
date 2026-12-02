@@ -36,7 +36,12 @@ const snap = (r: Ref) => {
   return { id: r.id, exists: () => data !== undefined, data: () => data };
 };
 export type DocumentSnapshot = ReturnType<typeof snap>;
-export async function getDocFromServer(r: Ref) { return snap(r); }
+export async function getDocFromServer(r: Ref) {
+  // Direct reads are judged by the rules only for the private injury documents, whose read rule uses nothing but
+  // the generated helpers. The other collections' read rules use hand-written helpers the simulator does not have.
+  if (r.path.startsWith('/report_private/') && !fake.world.canRead(fake.uid, r.path, fake.serverNow)) throw denied();
+  return snap(r);
+}
 
 export const where = (field: string, op: string, value: unknown) => ({ field, op, value });
 export const query = (col: Ref, ...constraints: Array<{ field: string; op: string; value: unknown }>) => ({ col, constraints });

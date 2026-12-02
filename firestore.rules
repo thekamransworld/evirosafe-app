@@ -135,13 +135,15 @@ service cloud.firestore {
     //                 triage / investigation / closure records stamped with server time; an append-only history;
     //                 server-stamped times; numbers from the yearly counter; no deletion of a submitted report;
     //                 acknowledgements added one at a time, by the person acknowledging; the one-off upgrade of
-    //                 old reports by administrators.
+    //                 old reports by administrators; personal injury details kept in a separate document that
+    //                 only HSE staff, the reporter and the investigator can read (made with the report, never
+    //                 changed, and never carried in the report itself).
     // NOT ENFORCED    that every linked action is closed before an incident closes (a rule cannot query other
     //                 documents; the screen blocks it and an approver can pass it in writing), that the
     //                 investigator is a real person of the organisation, that a root-cause analysis record
     //                 exists (only that one is named), and the contents of the free-text fields beyond length.
-    //                 Injury details are still readable by everyone who can read the report: restricting them
-    //                 needs a separate private document and is a later step.
+    //                 Reports made before the injury details were separated still carry them inside the report,
+    //                 readable by everyone who can read it, until a one-off script moves them.
 
     function incLast(d) { return d.history[d.history.size() - 1]; }
 
@@ -370,6 +372,7 @@ service cloud.firestore {
         && (d.description.size() > 0 || d.type in ['Leadership Event', 'Positive Observation'])
         && d.occurred_at is string && d.occurred_at.size() > 0 && d.occurred_at.size() <= 40
         && d.location is map && d.details is map
+        && !d.details.keys().hasAny(['person_name', 'designation', 'nature_of_injury', 'body_part_affected', 'treatment_given', 'injured_person', 'injury_type', 'body_part'])
         && (!('location' in d) || d.location is map)
         && (!('risk_pre_control' in d) || d.risk_pre_control is map)
         && (!('details' in d) || d.details is map)
@@ -423,11 +426,65 @@ service cloud.firestore {
             : me.role in ['ADMIN', 'ORG_ADMIN']);
     }
 
+    // Personal injury details are kept in a document of their own, with the same id as the report. It is created
+    // together with a NEW report (the same batch) by its reporter, and is never changed afterwards. Only HSE staff,
+    // the reporter and the investigator of that report can read it.
+    function incPrivReadOk(docId) {
+      let me = myPointer();
+      let parent = get(/databases/$(database)/documents/reports/$(docId)).data;
+      return isStaff(me)
+        && inScope(me, parent)
+        && (me.role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER']
+            || parent.get('reporter_id', '') == me.docId
+            || parent.get('investigator_id', '') == me.docId);
+    }
+
+    function incPrivCreateOk(docId, d) {
+      let me = myPointer();
+      let parent = getAfter(/databases/$(database)/documents/reports/$(docId)).data;
+      return isStaff(me)
+        && !exists(/databases/$(database)/documents/reports/$(docId))
+        && d.keys().hasOnly(['org_id', 'project_id', 'report_id', 'reporter_id', 'injury'])
+        && d.keys().hasAll(['org_id', 'project_id', 'report_id', 'reporter_id', 'injury'])
+        && d.report_id == docId
+        && d.org_id == parent.org_id
+        && d.project_id == parent.project_id
+        && d.reporter_id == me.docId
+        && parent.reporter_id == me.docId
+        && d.injury is map
+        && d.injury.keys().size() > 0
+        && d.injury.keys().hasOnly(['person_name', 'designation', 'nature_of_injury', 'body_part_affected', 'treatment_given', 'injured_person', 'injury_type', 'body_part'])
+        && (!('person_name' in d.injury) || (d.injury.person_name is string && d.injury.person_name.size() <= 500))
+        && (!('designation' in d.injury) || (d.injury.designation is string && d.injury.designation.size() <= 500))
+        && (!('nature_of_injury' in d.injury) || (d.injury.nature_of_injury is string && d.injury.nature_of_injury.size() <= 500))
+        && (!('body_part_affected' in d.injury) || (d.injury.body_part_affected is string && d.injury.body_part_affected.size() <= 500))
+        && (!('treatment_given' in d.injury) || (d.injury.treatment_given is string && d.injury.treatment_given.size() <= 500))
+        && (!('injured_person' in d.injury) || (d.injury.injured_person is string && d.injury.injured_person.size() <= 500))
+        && (!('injury_type' in d.injury) || (d.injury.injury_type is string && d.injury.injury_type.size() <= 500))
+        && (!('body_part' in d.injury) || (d.injury.body_part is string && d.injury.body_part.size() <= 500));
+    }
+
+    // Deleted only with its draft report (or once the report is gone), never on its own while the report stands.
+    function incPrivDeleteOk(docId, data) {
+      let me = myPointer();
+      return isStaff(me)
+        && inScope(me, data)
+        && (!exists(/databases/$(database)/documents/reports/$(docId))
+            || (get(/databases/$(database)/documents/reports/$(docId)).data.status in ['draft']
+                && get(/databases/$(database)/documents/reports/$(docId)).data.get('creator_id', '') == me.docId));
+    }
+
     match /reports/{docId} {
       allow read: if isAccessible(resource.data);
       allow create: if incCreateOk(request.resource.data);
       allow update: if incUpdateOk(resource.data, request.resource.data);
       allow delete: if incDeleteOk(resource.data);
+    }
+
+    match /report_private/{docId} {
+      allow read: if incPrivReadOk(docId);
+      allow create: if incPrivCreateOk(docId, request.resource.data);
+      allow delete: if incPrivDeleteOk(docId, resource.data);
     }
     // <<< INCIDENTS
     match /inspections/{docId}         { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }

@@ -59,6 +59,7 @@ Leadership Event and Positive Observation are not incidents. They skip triage an
 
 - Report: admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead. A read-only client viewer cannot.
 - A filed report's content is not edited afterwards: the database accepts only the steps above. A correction goes in as a note.
+- **Injury details are private.** Who was injured and how (`person_name`, `designation`, `nature_of_injury`, `body_part_affected`, `treatment_given`, `injured_person`, `injury_type`, `body_part`) is taken out of the report and kept in a document of its own (`report_private`, same id as the report). It is made together with the report, in the same transaction, and never changed. Only admin, org admin, hse manager, hse officer, the reporter and the investigator of that report can read it: a read-only client viewer, a supervisor or a site lead who is not the investigator cannot. The database refuses a new report that still carries these fields.
 - Delete: nobody, except the person who started a report that is still a draft. A submitted report is cancelled with a reason instead. An old report that has not been upgraded can be deleted by an administrator.
 
 ## Fields
@@ -75,6 +76,7 @@ Leadership Event and Positive Observation are not incidents. They skip triage an
 | `triage`, `investigation`, `closure` | signed records: `{by, at, ...}`. Triage: `classification`, `actual_severity`, `potential_severity`, `rca_required`. Investigation: `summary`, `rca_id`. Closure: `note` |
 | `acknowledgements` | list of `{user_id, acknowledged_at}`, added one at a time by the person acknowledging |
 | `history` | append-only list of what happened, by whom, with notes, overrides and changes |
+| `report_private/{report id}` | the private injury document: `org_id`, `project_id`, `report_id`, `reporter_id`, `injury` |
 | `stage_times`, `last_transition_at`, `updated_at` | database time |
 | `upgraded` | only on reports made before the new system and upgraded in place |
 | the report form's own fields | `type`, `project_id`, `occurred_at`, `location`, `description`, `evidence_urls`, `risk_pre_control`, `work_related`, `impacted_party`, `conditions`, `immediate_actions`, `further_corrective_action_required`, `details`, `distribution`, `identification`, `classification_codes`, `ai_evidence_summary`, `ai_suggested_evidence`, `witnesses`, `timeline`, `classification`, `costs`, `compliance`, `root_cause`, `lessons_learned`, `prevention_strategy`, `reported_at`: stored as filed; the database accepts these on a new report and no others |
@@ -119,6 +121,7 @@ These are reasonable starting points, not facts about the client. Change them in
 11. The report types that are observations, not incidents: Leadership Event, Positive Observation.
 12. No statutory reporting deadlines are tracked. They depend on the authorities and the client's rules, which have not been provided.
 13. A filed observation can be reopened by an approver, and then follows the investigation route. If an observation turns out to be an incident, the alternative is to report it again as an incident.
+14. Injury details are readable by admin, org admin, hse manager, hse officer, the reporter and the investigator. Nobody else, including supervisors and site leads who are not the investigator.
 
 ## Upgrade of reports made before the new system
 
@@ -143,19 +146,22 @@ ENFORCED HERE   who may report and who may do each step (role; you cannot triage
                 triage / investigation / closure records stamped with server time; an append-only history;
                 server-stamped times; numbers from the yearly counter; no deletion of a submitted report;
                 acknowledgements added one at a time, by the person acknowledging; the one-off upgrade of
-                old reports by administrators.
+                old reports by administrators; personal injury details kept in a separate document that
+                only HSE staff, the reporter and the investigator can read (made with the report, never
+                changed, and never carried in the report itself).
 NOT ENFORCED    that every linked action is closed before an incident closes (a rule cannot query other
                 documents; the screen blocks it and an approver can pass it in writing), that the
                 investigator is a real person of the organisation, that a root-cause analysis record
                 exists (only that one is named), and the contents of the free-text fields beyond length.
-                Injury details are still readable by everyone who can read the report: restricting them
-                needs a separate private document and is a later step.
+                Reports made before the injury details were separated still carry them inside the report,
+                readable by everyone who can read it, until a one-off script moves them.
 ```
 
 ## Known limits
 
-- **Injury details are readable by everyone who can read the report**, including a read-only client viewer. Restricting them needs a separate private document and is a later step.
+- **Reports made before the injury details were separated still carry them inside the report**, readable by everyone who can read it, a read-only client viewer included, until a one-off script moves them. That script is a later step.
 - **A draft is readable by everyone who can read the project's reports.** The app has no screen that saves a draft yet; reports are submitted when they are made.
+- The data-subject export on the GDPR screen matches reports partly by fields they do not carry, and does not read the private injury documents. That is a later step.
 - **Evidence photos** are stored as links to the upload service. These rules do not control who can open them.
 - The dashboards and KPI screens still estimate man-hours (workers times average hours) instead of reading the Man-Hours log, so the injury rates they show are estimates. That is a later step.
 - A report reopened after an upgrade (an old report that was closed) has no triage record, so no root-cause analysis is required of it automatically, and it has no investigator until an HSE person names one.

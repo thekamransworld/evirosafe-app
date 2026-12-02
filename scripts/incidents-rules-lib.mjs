@@ -104,6 +104,10 @@ export function buildIncidentsRules(m) {
     ...m.PLAIN_LIST_KEYS.map(k => `&& (!(${q(k)} in d) || d.${k} is list)`),
   ].join('\n        ');
 
+  const injuryValues = m.PRIVATE_DETAIL_KEYS
+    .map(k => `&& (!('${k}' in d.injury) || (d.injury.${k} is string && d.injury.${k}.size() <= ${m.MAX.injury}))`)
+    .join('\n        ');
+
   const functions = `
     function incLast(d) { return d.history[d.history.size() - 1]; }
 
@@ -215,6 +219,7 @@ export function buildIncidentsRules(m) {
         && (d.description.size() > 0 || d.type in ${L(m.NON_INCIDENT_TYPES)})
         && d.occurred_at is string && d.occurred_at.size() > 0 && d.occurred_at.size() <= 40
         && d.location is map && d.details is map
+        && !d.details.keys().hasAny(${L(m.PRIVATE_DETAIL_KEYS)})
         ${mapKeys}
         ${listKeys}
         ${optionalStrings}
@@ -249,6 +254,47 @@ export function buildIncidentsRules(m) {
         && ('number' in data
             ? (isStaff(me) && data.status in ${L(m.DELETE_STAGES)} && data.get('creator_id', '') == me.docId)
             : me.role in ${L(m.OVERRIDERS)});
+    }
+
+    // Personal injury details are kept in a document of their own, with the same id as the report. It is created
+    // together with a NEW report (the same batch) by its reporter, and is never changed afterwards. Only HSE staff,
+    // the reporter and the investigator of that report can read it.
+    function incPrivReadOk(docId) {
+      let me = myPointer();
+      let parent = get(/databases/$(database)/documents/reports/$(docId)).data;
+      return isStaff(me)
+        && inScope(me, parent)
+        && (me.role in ${L(m.PRIVATE_READER_ROLES)}
+            || parent.get('reporter_id', '') == me.docId
+            || parent.get('investigator_id', '') == me.docId);
+    }
+
+    function incPrivCreateOk(docId, d) {
+      let me = myPointer();
+      let parent = getAfter(/databases/$(database)/documents/reports/$(docId)).data;
+      return isStaff(me)
+        && !exists(/databases/$(database)/documents/reports/$(docId))
+        && d.keys().hasOnly(${L(m.PRIVATE_DOC_KEYS)})
+        && d.keys().hasAll(${L(m.PRIVATE_DOC_KEYS)})
+        && d.report_id == docId
+        && d.org_id == parent.org_id
+        && d.project_id == parent.project_id
+        && d.reporter_id == me.docId
+        && parent.reporter_id == me.docId
+        && d.injury is map
+        && d.injury.keys().size() > 0
+        && d.injury.keys().hasOnly(${L(m.PRIVATE_DETAIL_KEYS)})
+        ${injuryValues};
+    }
+
+    // Deleted only with its draft report (or once the report is gone), never on its own while the report stands.
+    function incPrivDeleteOk(docId, data) {
+      let me = myPointer();
+      return isStaff(me)
+        && inScope(me, data)
+        && (!exists(/databases/$(database)/documents/reports/$(docId))
+            || (get(/databases/$(database)/documents/reports/$(docId)).data.status in ${L(m.DELETE_STAGES)}
+                && get(/databases/$(database)/documents/reports/$(docId)).data.get('creator_id', '') == me.docId));
     }`;
 
   const matches = [{
@@ -258,6 +304,13 @@ export function buildIncidentsRules(m) {
       { ops: ['create'], expr: 'incCreateOk(request.resource.data)' },
       { ops: ['update'], expr: 'incUpdateOk(resource.data, request.resource.data)' },
       { ops: ['delete'], expr: 'incDeleteOk(resource.data)' },
+    ],
+  }, {
+    path: `/${m.PRIVATE_COLLECTION}/{docId}`,
+    allows: [
+      { ops: ['read'], expr: 'incPrivReadOk(docId)' },
+      { ops: ['create'], expr: 'incPrivCreateOk(docId, request.resource.data)' },
+      { ops: ['delete'], expr: 'incPrivDeleteOk(docId, resource.data)' },
     ],
   }];
 
@@ -271,13 +324,15 @@ export function buildIncidentsRules(m) {
     //                 triage / investigation / closure records stamped with server time; an append-only history;
     //                 server-stamped times; numbers from the yearly counter; no deletion of a submitted report;
     //                 acknowledgements added one at a time, by the person acknowledging; the one-off upgrade of
-    //                 old reports by administrators.
+    //                 old reports by administrators; personal injury details kept in a separate document that
+    //                 only HSE staff, the reporter and the investigator can read (made with the report, never
+    //                 changed, and never carried in the report itself).
     // NOT ENFORCED    that every linked action is closed before an incident closes (a rule cannot query other
     //                 documents; the screen blocks it and an approver can pass it in writing), that the
     //                 investigator is a real person of the organisation, that a root-cause analysis record
     //                 exists (only that one is named), and the contents of the free-text fields beyond length.
-    //                 Injury details are still readable by everyone who can read the report: restricting them
-    //                 needs a separate private document and is a later step.
+    //                 Reports made before the injury details were separated still carry them inside the report,
+    //                 readable by everyone who can read it, until a one-off script moves them.
 `;
   const matchText = matches.map(mt => {
     const lines = [`    match ${mt.path} {`];

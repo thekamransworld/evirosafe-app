@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { fake } from './helpers/fakeFirestore';
 import { Ts } from './helpers/rulesSim';
 import { MIN, P, T0, TRIAGE, content, formData, newWorld, type Person } from './helpers/incidentFixtures';
-import { createIncident, describeIncidentError, performIncidentStep, subscribeIncidents, logIncidentError, notifyAfter } from '../src/services/incidentsService';
+import { createIncident, describeIncidentError, performIncidentStep, subscribeIncidents, logIncidentError, notifyAfter, readInjuryDetails } from '../src/services/incidentsService';
+import { wizardToContent } from '../src/lib/incidents/wizard';
 import { LEGACY_MESSAGE } from '../src/lib/incidents/engine';
-import { REPORT_TYPES, type StepId } from '../src/lib/incidents/model';
+import { PRIVATE_DETAIL_KEYS, REPORT_TYPES, type StepId } from '../src/lib/incidents/model';
 
 const realNow = Date.now;
 const clock = { now: T0 };
@@ -367,4 +368,62 @@ test('logIncidentError: the real code and message go to the console with what wa
   const { errors } = await withErrors(async () => { logIncidentError('step "x"', { code: 'permission-denied', message: 'Missing or insufficient permissions.' }, { reportId: 'r9' }); logIncidentError('plain', 'a string'); });
   assert.deepEqual(errors[0], ['[INCIDENTS] step "x" failed', { code: 'permission-denied', message: 'Missing or insufficient permissions.', reportId: 'r9' }]);
   assert.equal(errors[1][0], '[INCIDENTS] plain failed');
+});
+
+// ─── private injury details ───────────────────────────────────────────────
+
+const INJURY = { person_name: 'Omar Test', designation: 'Rigger', nature_of_injury: 'Sprain', body_part_affected: 'Ankle', treatment_given: 'Ice pack' };
+const injuryContent = (extra: Record<string, unknown> = {}) => ({ type: 'Lost Time Injury (LTI)', details: { ...INJURY, ...extra } });
+
+test('createIncident: who was injured goes to a private document in the same transaction, and not into the report', async () => {
+  const r = await make({ over: injuryContent({ extra_note: 'stays in the report' }) });
+  assert.deepEqual(fake.world.docs[`/report_private/${r.id}`], { org_id: 'org1', project_id: 'proj', report_id: r.id, reporter_id: 'w', injury: INJURY });
+  for (const k of PRIVATE_DETAIL_KEYS) assert.equal(k in r.details, false, `${k} is not in the report`);
+  assert.equal(r.details.extra_note, 'stays in the report');
+  assert.equal(fake.world.docs['/counters/inc_org1_2026'].value, 1);
+  // a report with no injury section has no private document
+  const near = await make();
+  assert.equal(fake.world.docs[`/report_private/${near.id}`], undefined);
+  // the guided wizard's answers are moved too
+  fake.uid = P.worker.uid;
+  const w = await createIncident({ actor: actor(P.worker), orgId: 'org1', content: wizardToContent({ incident_type: 'Lost Time Injury', project_id: 'proj', description: 'Slipped on the stairs', injured_person: 'Lena', injury_type: 'Cut', body_part: 'Hand' }), orgUsers });
+  assert.ok(w.ok === true, w.ok === false ? w.reason : '');
+  const wid = (w as any).report.id;
+  assert.deepEqual(fake.world.docs[`/report_private/${wid}`].injury, { injured_person: 'Lena', injury_type: 'Cut', body_part: 'Hand' });
+  for (const k of ['injured_person', 'injury_type', 'body_part']) assert.equal(k in (w as any).report.details, false, k);
+  await settle();
+  assert.equal(fake.deniedNotifications.length, 0);
+});
+
+test('createIncident: the report and its private document exist together or not at all', async () => {
+  const original = fake.world.commit.bind(fake.world);
+  fake.world.commit = (uid: string, ops: any, now: number) => (ops.some((o: any) => String(o.path).startsWith('/report_private/')) ? { ok: false, op: ops[0], why: 'forced refusal' } : original(uid, ops, now));
+  fake.uid = P.worker.uid;
+  const { value } = await withErrors(() => createIncident({ actor: actor(P.worker), orgId: 'org1', content: content(injuryContent()), orgUsers }));
+  assert.ok(value.ok === false);
+  assert.equal(Object.keys(fake.world.docs).filter(k => k.startsWith('/reports/') || k.startsWith('/report_private/')).length, 0, 'nothing was written');
+  assert.equal(fake.world.docs['/counters/inc_org1_2026'], undefined, 'and no number was used');
+});
+
+test('readInjuryDetails: the reporter and HSE staff read it, nobody else; a report with none says so', async () => {
+  const r = await make({ over: injuryContent() });
+  const as = async (p: Person) => { fake.uid = p.uid; return readInjuryDetails(r.id); };
+  assert.deepEqual(await as(P.worker), { state: 'ready', injury: INJURY });
+  for (const p of [P.reviewer, P.approver, P.orgAdmin, P.admin]) assert.deepEqual(await as(p), { state: 'ready', injury: INJURY }, p.role);
+  for (const p of [P.viewer, P.creator, P.receiver, P.outsider, P.otherProj]) assert.deepEqual(await as(p), { state: 'restricted' }, `${p.role} is refused`);
+  // once the report names an investigator, that person can read it
+  await step(P.reviewer, r.id, 'start_review');
+  await step(P.reviewer, r.id, 'assign_investigation', { fields: TRIAGE });
+  assert.deepEqual(await as(P.creator), { state: 'ready', injury: INJURY }, 'the investigator');
+  const near = await make();
+  fake.uid = P.worker.uid;
+  assert.deepEqual(await readInjuryDetails(near.id), { state: 'none' });
+});
+
+test('readInjuryDetails: a failure that is not a refusal is reported as one, and logged', async () => {
+  const r = await make({ over: injuryContent() });
+  fake.world.canRead = () => { throw Object.assign(new Error('network down'), { code: 'unavailable' }); };
+  const { value, errors } = await withErrors(() => readInjuryDetails(r.id));
+  assert.deepEqual(value, { state: 'error', reason: describeIncidentError({ code: 'unavailable' }) });
+  assert.equal(errors[0][0], '[INCIDENTS] read injury details failed');
 });

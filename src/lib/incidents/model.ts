@@ -193,7 +193,7 @@ export const stepAppliesToType = (def: StepDef, type: string): boolean =>
 
 // ─── Records and the fields a step writes ─────────────────────────────────
 
-export const MAX = { note: 1000, summary: 4000, description: 8000, id: 128, text: 2000, list: 50 } as const;
+export const MAX = { note: 1000, summary: 4000, description: 8000, id: 128, text: 2000, list: 50, injury: 500 } as const;
 
 /** The shape of each signed record, field by field. The rules generator turns this into rules. */
 export const RECORD_FIELDS: Record<RecordName, Record<string, { kind: 'enum' | 'int' | 'bool' | 'text' | 'id'; values?: readonly string[]; min?: number; max?: number; optional?: boolean; maxLen?: number }>> = {
@@ -302,3 +302,25 @@ export const NOTIFY: Record<NotifyStep, readonly Audience[]> = {
   add_note: ['reporter', 'investigator'],
   acknowledge: [],
 };
+
+// ─── private injury details ───────────────────────────────────────────────
+
+/** Who was injured and how is personal data. It lives in its own document, with the same id as its report. */
+export const PRIVATE_COLLECTION = 'report_private';
+/**
+ * The report form's and the guided wizard's fields that hold who was injured and how. They are taken out of a new
+ * report's `details` and put in the private document; the rules refuse a new report that still carries them.
+ */
+export const PRIVATE_DETAIL_KEYS = [
+  'person_name', 'designation', 'nature_of_injury', 'body_part_affected', 'treatment_given', // the report form
+  'injured_person', 'injury_type', 'body_part', // the guided wizard
+] as const;
+export type PrivateDetailKey = (typeof PRIVATE_DETAIL_KEYS)[number];
+/** The private document's own fields. */
+export const PRIVATE_DOC_KEYS = ['org_id', 'project_id', 'report_id', 'reporter_id', 'injury'] as const;
+/** Who may read it, besides the reporter and the investigator of that report. */
+export const PRIVATE_READER_ROLES: readonly Role[] = HSE_STAFF;
+/** The report types whose form has an injury section (the ones that get a private injury document). */
+export const INJURY_TYPES: readonly string[] = [
+  'First Aid Case (FAC)', 'Medical Treatment Case (MTC)', 'Lost Time Injury (LTI)', 'Restricted Work Case (RWC)', 'Accident', 'Incident',
+];

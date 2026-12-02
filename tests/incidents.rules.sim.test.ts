@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Ts, World } from './helpers/rulesSim';
-import { rules } from './helpers/ptwFixtures';
+import { mk, rules } from './helpers/ptwFixtures';
 import {
   ALL_ROLES, P, T0, H, MIN, DAY, SUMMARY, TRIAGE, actor, content, createReport, newWorld, reportInStage, resolver, stepReport,
   type Clock, type Person,
 } from './helpers/incidentFixtures';
-import { STEPS, STAGES, APPROVERS, OVERRIDERS, stepAppliesToType, type Stage, type StepId } from '../src/lib/incidents/model';
+import { STEPS, STAGES, APPROVERS, OVERRIDERS, PRIVATE_DETAIL_KEYS, MAX, stepAppliesToType, type Stage, type StepId } from '../src/lib/incidents/model';
 import { checkActor } from '../src/lib/incidents/engine';
 import { buildNewReport } from '../src/lib/incidents/writes';
 import { resolveSentinels } from '../src/lib/shared/writes';
@@ -485,4 +485,121 @@ test('reading: the people of the organisation and project can read a report, nob
   ];
   for (const [who, want, label] of cases) assert.equal(w.canRead(who.uid, path, T0), want, label);
   assert.equal(w.canRead(null, path, T0), false, 'signed out');
+});
+
+// ─── private injury details ───────────────────────────────────────────────
+
+const INJURY = { person_name: 'Omar Test', designation: 'Rigger', nature_of_injury: 'Sprain', body_part_affected: 'Ankle', treatment_given: 'Ice pack' };
+const injuryReport = (w: World, who: Person = P.worker, clk: Clock = { now: T0 }, over: Record<string, unknown> = {}, tweak?: any, status?: 'draft' | 'submitted', tweakPrivate?: any) =>
+  createReport(w, who, clk, { type: 'Lost Time Injury (LTI)', details: { ...INJURY }, ...over }, tweak, status, tweakPrivate);
+
+test('private injury: it is written with the report in one batch, holds exactly the injury details, and the report holds none', () => {
+  const w = newWorld();
+  const made = injuryReport(w);
+  ok(made.commit, 'create');
+  assert.equal(made.hasPrivate, true);
+  assert.deepEqual(w.docs[made.privatePath], { org_id: 'org1', project_id: 'proj', report_id: made.id, reporter_id: 'w', injury: INJURY });
+  const report = w.docs[`/reports/${made.id}`];
+  for (const k of PRIVATE_DETAIL_KEYS) assert.equal(k in report.details, false, `${k} is not in the report`);
+  // a report with no injury section has no private document
+  const near = createReport(w, P.worker, { now: T0 + MIN });
+  ok(near.commit, 'near miss');
+  assert.equal(near.hasPrivate, false);
+  assert.equal(w.docs[near.privatePath], undefined);
+});
+
+test('private injury: forged creations are refused', () => {
+  const clk: Clock = { now: T0 };
+  const attempt = (tweakPrivate: (p: any) => void, tweak?: (r: any) => void, who: Person = P.worker) => injuryReport(newWorld(), who, clk, {}, tweak, undefined, tweakPrivate).commit;
+  ok(attempt(() => {}), 'control');
+  const bad: Array<[string, (p: any) => void]> = [
+    ['claiming another reporter', p => { p.reporter_id = 'someone-else'; }],
+    ['another organisation', p => { p.org_id = 'org9'; }],
+    ['another project', p => { p.project_id = 'other'; }],
+    ['a different report id', p => { p.report_id = 'x'; }],
+    ['an unknown field', p => { p.extra = 1; }],
+    ['no injury map', p => { delete p.injury; }],
+    ['an empty injury map', p => { p.injury = {}; }],
+    ['an injury that is not a map', p => { p.injury = 'text'; }],
+    ['an unknown injury field', p => { p.injury = { ...p.injury, sneaky: 'x' }; }],
+    ['a value that is not text', p => { p.injury.person_name = 5; }],
+    ['a value that is too long', p => { p.injury.person_name = 'x'.repeat(MAX.injury + 1); }],
+  ];
+  for (const [what, mut] of bad) refused(attempt(mut), what);
+  // a value of exactly the limit is fine
+  ok(attempt(p => { p.injury.person_name = 'x'.repeat(MAX.injury); }), 'the limit itself');
+  // the report must not keep the injury details itself, even if the private document is there too
+  refused(attempt(() => {}, r => { r.details = { ...INJURY }; }), 'injury details left in the report');
+  for (const k of PRIVATE_DETAIL_KEYS) refused(attempt(() => {}, r => { r.details = { [k]: 'x' }; }), `${k} left in the report`);
+  // nobody who cannot report can
+  refused(attempt(() => {}, undefined, P.viewer), 'a read-only client viewer');
+});
+
+test('private injury: it cannot be made on its own, or for a report that already exists', () => {
+  const w = newWorld();
+  const priv = { org_id: 'org1', project_id: 'proj', report_id: 'ghost', reporter_id: 'w', injury: INJURY };
+  refused(w.commit(P.worker.uid, [{ kind: 'set', path: '/report_private/ghost', data: priv }], T0), 'for a report that does not exist');
+  // a report made earlier without one: nobody can add one later
+  const near = createReport(w, P.worker, { now: T0 });
+  ok(near.commit, 'near miss');
+  for (const who of [P.worker, P.reviewer, P.approver, P.admin]) {
+    refused(w.commit(who.uid, [{ kind: 'set', path: `/report_private/${near.id}`, data: { ...priv, report_id: near.id } }], T0 + MIN), `${who.role} adding one later`);
+  }
+});
+
+test('private injury: only HSE staff, the reporter and the investigator of that report can read it', () => {
+  const w = newWorld();
+  const sup2 = mk('sup2', 'SUPERVISOR');
+  w.pointer(sup2.uid, { docId: sup2.id, org_id: sup2.org, role: sup2.role, project_ids: sup2.projects });
+  const clk: Clock = { now: T0 };
+  const made = injuryReport(w, P.worker, clk);
+  ok(made.commit, 'create');
+  const may = (who: Person | null) => w.canRead(who ? who.uid : null, made.privatePath, clk.now);
+  const everyone: Array<[Person | null, string]> = [
+    [P.worker, 'the reporter'], [P.reviewer, 'an HSE officer'], [P.approver, 'an HSE manager'], [P.orgAdmin, 'an organisation administrator'], [P.admin, 'the administrator'],
+    [P.creator, 'a supervisor'], [P.receiver, 'another worker'], [sup2, 'another supervisor'], [P.viewer, 'a client viewer'],
+    [P.outsider, 'an HSE manager of another organisation'], [P.otherProj, 'an HSE officer of another project'], [null, 'nobody signed in'],
+  ];
+  const expected = (names: string[]) => Object.fromEntries(everyone.map(([, label]) => [label, names.includes(label)]));
+  const actual = () => Object.fromEntries(everyone.map(([who, label]) => [label, may(who)]));
+  const HSE = ['an HSE officer', 'an HSE manager', 'an organisation administrator', 'the administrator'];
+
+  assert.deepEqual(actual(), expected(['the reporter', ...HSE]), 'before an investigator is named');
+  clk.now += 10 * MIN; ok(stepReport(w, P.reviewer, made.id, 'start_review', clk).commit, 'review');
+  clk.now += 10 * MIN; ok(stepReport(w, P.reviewer, made.id, 'assign_investigation', clk, { fields: TRIAGE }).commit, 'assign');
+  assert.deepEqual(actual(), expected(['the reporter', 'a supervisor', ...HSE]), 'the investigator can read it once named');
+  clk.now += 10 * MIN; ok(stepReport(w, P.approver, made.id, 'reassign_investigator', clk, { note: 'Moved to the night shift', fields: { investigator_id: P.receiver.id } }).commit, 'reassign');
+  assert.deepEqual(actual(), expected(['the reporter', 'another worker', ...HSE]), 'when the investigator changes, so does who can read it');
+  // and it follows the report to the end
+  clk.now += 10 * MIN; ok(stepReport(w, P.approver, made.id, 'complete_investigation', clk, { note: 'The board was not tied off; the carrier lost grip.' }).commit, 'complete');
+  clk.now += 10 * MIN; ok(stepReport(w, P.orgAdmin, made.id, 'close', clk).commit, 'close');
+  assert.deepEqual(actual(), expected(['the reporter', 'another worker', ...HSE]), 'after closing');
+});
+
+test('private injury: it is never changed, and deleted only with its draft report', () => {
+  const clk: Clock = { now: T0 };
+  const w = newWorld();
+  const made = injuryReport(w, P.worker, clk);
+  ok(made.commit, 'create');
+  const doc = w.docs[made.privatePath];
+  for (const who of [P.worker, P.reviewer, P.approver, P.orgAdmin, P.admin]) {
+    refused(w.commit(who.uid, [{ kind: 'update', path: made.privatePath, data: { ...doc, injury: { ...doc.injury, person_name: 'Changed' } } }], T0 + MIN), `${who.role} changing it`);
+    refused(w.commit(who.uid, [{ kind: 'delete', path: made.privatePath }], T0 + MIN), `${who.role} deleting it from a submitted report`);
+  }
+  assert.deepEqual(w.docs[made.privatePath], doc, 'untouched');
+
+  // a draft: its author deletes the report and the private document together
+  const w2 = newWorld();
+  const draft = injuryReport(w2, P.worker, clk, {}, undefined, 'draft');
+  ok(draft.commit, 'draft');
+  refused(w2.commit(P.reviewer.uid, [{ kind: 'delete', path: draft.privatePath }], T0 + MIN), 'someone else deleting a draft\'s private document');
+  ok(w2.commit(P.worker.uid, [{ kind: 'delete', path: `/reports/${draft.id}` }, { kind: 'delete', path: draft.privatePath }], T0 + MIN), 'the author deleting both');
+  assert.equal(w2.docs[draft.privatePath], undefined); assert.equal(w2.docs[`/reports/${draft.id}`], undefined);
+
+  // a private document left behind by a deleted report can be cleared by staff of that organisation only
+  const w3 = newWorld();
+  w3.seed('/report_private/orphan', { org_id: 'org1', project_id: 'proj', report_id: 'orphan', reporter_id: 'w', injury: INJURY });
+  refused(w3.commit(P.outsider.uid, [{ kind: 'delete', path: '/report_private/orphan' }], T0), 'another organisation');
+  refused(w3.commit(P.viewer.uid, [{ kind: 'delete', path: '/report_private/orphan' }], T0), 'a client viewer');
+  ok(w3.commit(P.reviewer.uid, [{ kind: 'delete', path: '/report_private/orphan' }], T0), 'staff of the organisation');
 });

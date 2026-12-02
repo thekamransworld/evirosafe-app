@@ -3,6 +3,7 @@
 import type { World } from './rulesSim';
 import { P, resolver, T0, DAY, H, MIN, newWorld, type Person } from './ptwFixtures';
 import { buildNewReport, planTransitionWrite } from '../../src/lib/incidents/writes';
+import { buildPrivateDoc, splitPrivate } from '../../src/lib/incidents/private';
 import { prepareTransition, validateNewReport, type GateContext, type StepFields } from '../../src/lib/incidents/engine';
 import type { Stage, StepId } from '../../src/lib/incidents/model';
 import { applyUpdate, resolveSentinels } from '../../src/lib/shared/writes';
@@ -43,6 +44,7 @@ export function createReport(
   w: World, who: Person, clk: Clock, over: Record<string, unknown> = {},
   tweak?: (report: Record<string, any>, counter: Record<string, any>) => void,
   status: 'draft' | 'submitted' = 'submitted',
+  tweakPrivate?: (priv: Record<string, any>) => void,
 ) {
   const year = new Date(clk.now).getUTCFullYear();
   const counterPath = `/counters/inc_${who.org}_${year}`;
@@ -50,16 +52,23 @@ export function createReport(
   const n = (existing ? existing.value : 0) + 1;
   const checked = validateNewReport(content(over));
   if (checked.ok === false) throw new Error('fixture: ' + checked.problems.join(' '));
-  const built = buildNewReport({ orgId: who.org, actor: actor(who), content: checked.value, status, year, n, now: clk.now });
+  const split = splitPrivate(checked.value);
+  const built = buildNewReport({ orgId: who.org, actor: actor(who), content: split.content, status, year, n, now: clk.now });
   const report = built.report as Record<string, any>;
   const counter = { ...built.counter } as Record<string, any>;
   tweak?.(report, counter);
   const id = `r${++seq}`;
+  // injury details travel in a private document of their own, written in the same batch
+  const privateDoc: Record<string, any> | null = split.injury
+    ? buildPrivateDoc({ orgId: who.org, projectId: String(split.content.project_id), reportId: id, reporterId: who.id, injury: split.injury })
+    : null;
+  if (privateDoc) tweakPrivate?.(privateDoc);
   const ops = [
     existing ? { kind: 'update' as const, path: counterPath, data: { ...existing, ...counter } } : { kind: 'set' as const, path: counterPath, data: counter },
     { kind: 'set' as const, path: `/reports/${id}`, data: resolveSentinels(report, resolver(clk.now)) },
+    ...(privateDoc ? [{ kind: 'set' as const, path: `/report_private/${id}`, data: privateDoc }] : []),
   ];
-  return { id, counterPath, commit: w.commit(who.uid, ops, clk.now) };
+  return { id, counterPath, privatePath: `/report_private/${id}`, hasPrivate: !!privateDoc, commit: w.commit(who.uid, ops, clk.now) };
 }
 
 export interface StepOpts {

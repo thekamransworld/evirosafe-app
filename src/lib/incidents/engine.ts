@@ -10,7 +10,7 @@
 
 import {
   APPROVERS, CLASSIFICATIONS, CONTENT_KEYS, CONTENT_REQUIRED, LIST_KEYS, MAP_KEYS, MAX, PLAIN_LIST_KEYS, MIN_JUSTIFICATION_CHARS,
-  MIN_REASON_CHARS, NON_INCIDENT_TYPES, OVERRIDERS, REPORT_TYPES, ROOT_CAUSES, SEVERITY_MAX, SEVERITY_MIN,
+  MIN_REASON_CHARS, NON_INCIDENT_TYPES, OVERRIDERS, PRIVATE_DETAIL_KEYS, REPORT_TYPES, ROOT_CAUSES, SEVERITY_MAX, SEVERITY_MIN,
   STAFF, STAGES, STAGE_LABEL, STEPS, rcaRequired, stepAppliesToType, targetStage,
   type RecordName, type Stage, type StepDef, type StepId,
 } from './model';
@@ -340,6 +340,14 @@ export function validateNewReport(raw: Record<string, any>): ValidatedNew {
     if (value[k] === undefined) continue;
     if (!Array.isArray(value[k])) problems.push(`"${k}" is not valid.`);
     else if ((value[k] as unknown[]).length > MAX.list) problems.push(`Too many entries in "${k}" (at most ${MAX.list}).`);
+  }
+  // Injury details go into a private document, as short text.
+  const details = value.details;
+  if (details && typeof details === 'object' && !Array.isArray(details)) {
+    for (const k of PRIVATE_DETAIL_KEYS) {
+      const v = (details as Record<string, unknown>)[k];
+      if (v !== undefined && v !== null && (typeof v !== 'string' || v.length > MAX.injury)) problems.push(`The injury detail "${k.replace(/_/g, ' ')}" must be text of at most ${MAX.injury} characters.`);
+    }
   }
   for (const k of CONTENT_REQUIRED) if (value[k] === undefined) problems.push(`"${k}" is missing.`);
 
