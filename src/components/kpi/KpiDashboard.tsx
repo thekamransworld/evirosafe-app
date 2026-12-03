@@ -17,6 +17,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { countsInStatistics } from '../../lib/incidents/model';
+import { hoursInPeriod, monthlyHours as loggedMonthlyHours } from '../../lib/manHours';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -78,7 +79,7 @@ function getPeriodRange(period: Period, custom?: PeriodRange): PeriodRange {
 
 interface KpiCardProps {
   label: string;
-  value: number | string;
+  value: number | string | null;
   unit?: string;
   trend?: 'up' | 'down' | 'flat';
   /** For safety rates: is "up" bad (true) or good (false)? */
@@ -126,7 +127,7 @@ const KpiCard: React.FC<KpiCardProps> = ({
       </p>
       <div className="flex items-baseline gap-1">
         <span className="text-3xl font-bold text-slate-900 dark:text-white">
-          {typeof value === 'number' ? value.toFixed(value < 10 ? 2 : 0) : value}
+          {value === null || value === undefined ? '—' : typeof value === 'number' ? value.toFixed(value < 10 ? 2 : 0) : value}
         </span>
         {unit && <span className="text-sm text-slate-400">{unit}</span>}
       </div>
@@ -147,7 +148,7 @@ const KpiCard: React.FC<KpiCardProps> = ({
             />
           </div>
           <span className="text-xs text-slate-400">
-            Industry: {benchmark.toFixed(2)}
+            Illustrative industry figure (unverified): {benchmark.toFixed(2)}
           </span>
         </div>
       )}
@@ -204,7 +205,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
   workerCountOverride,
   industry = 'Construction',
 }) => {
-  const { reportList: allReports, tbtList, inspectionList, actionItems } = useDataContext();
+  const { reportList: allReports, tbtList, inspectionList, actionItems, manHoursEntries } = useDataContext();
   // Drafts and cancelled reports are not incidents that happened: they stay out of every figure.
   const reportList = useMemo(() => allReports.filter(countsInStatistics), [allReports]);
   const { activeOrg } = useAppContext();
@@ -212,6 +213,8 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
   const [period, setPeriod] = useState<Period>('YTD');
   const [activeTab, setActiveTab] = useState<'lagging' | 'leading' | 'trend' | 'breakdown'>('lagging');
   const [showOsha, setShowOsha] = useState(false);
+  /** An injury rate in the unit on screen; null (hours not logged) stays null. */
+  const rate = (v: number | null) => (v === null || v === undefined ? null : showOsha ? isoToOsha(v) : v);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
@@ -224,11 +227,12 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
 
   const currentYear = new Date().getFullYear();
 
-  // Estimate monthly man-hours (evenly distributed — replace with actual data)
-  const totalWorkers = workerCountOverride ?? (activeOrg as any)?.employee_count ?? 50;
-  const avgHoursPerWorkerPerMonth = 176; // 22 days × 8 hours
-  const monthlyHours = Array(12).fill(totalWorkers * avgHoursPerWorkerPerMonth);
-  const annualHours = manHoursOverride ?? totalWorkers * avgHoursPerWorkerPerMonth * 12;
+  // Exposure hours come from the Man-Hours log and nowhere else. With none logged for the period the rates are not
+  // shown at all: a rate worked out from estimated hours would be an invented statistic.
+  const hoursTotal = useMemo(() => hoursInPeriod(manHoursEntries, periodRange.from, periodRange.to), [manHoursEntries, periodRange]);
+  const loggedMonths = useMemo(() => loggedMonthlyHours(manHoursEntries, currentYear), [manHoursEntries, currentYear]);
+  const totalWorkers = workerCountOverride ?? (hoursTotal.workers || ((activeOrg as any)?.employee_count ?? 0));
+  const annualHours = manHoursOverride ?? hoursTotal.hours;
 
   // Action leading indicators
   // Only actions made by the action tracker count (old, unimported ones are listed on the tracker itself).
@@ -250,7 +254,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
         inspectionsCompleted: inspectionList.filter((i) => i.status === 'Closed').length,
         actionsOverdue:      overdueActions,
         actionsOnTime:       onTimeActions,
-        trainingComplianceRate: 82, // placeholder — wire to TrainingContext in Phase 3
+        trainingComplianceRate: null, // not wired to the training records yet: shown as not available, never as a made-up figure
         safeObservations:    0,
       },
     }),
@@ -259,8 +263,8 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
 
   // Monthly trend data
   const monthlyTrend = useMemo(
-    () => buildMonthlyTrend(reportList, currentYear, monthlyHours),
-    [reportList, currentYear],
+    () => buildMonthlyTrend(reportList, currentYear, loggedMonths),
+    [reportList, currentYear, loggedMonths],
   );
 
   // Incident breakdown
@@ -268,7 +272,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
     () => groupBy(reportList.filter((r) => {
       const d = new Date(r.occurred_at || r.created_at || '').getTime();
       return d >= periodRange.from.getTime() && d <= periodRange.to.getTime();
-    }), 'incident_type' as any),
+    }), 'type'),
     [reportList, periodRange],
   );
 
@@ -287,16 +291,16 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
   const exportCsv = () => {
     const rows = [
       ['KPI', 'Value', 'Unit'],
-      ['LTIFR', snapshot.ltifr, 'per 1M hrs'],
-      ['TRIFR', snapshot.trifr, 'per 1M hrs'],
-      ['NMFR', snapshot.nmfr, 'per 1M hrs'],
-      ['Severity Rate', snapshot.sr, 'lost days per 1M hrs'],
+      ['LTIFR', snapshot.ltifr ?? 'not available', 'per 1M hrs'],
+      ['TRIFR', snapshot.trifr ?? 'not available', 'per 1M hrs'],
+      ['NMFR', snapshot.nmfr ?? 'not available', 'per 1M hrs'],
+      ['Severity Rate', snapshot.sr ?? 'not available', 'lost days per 1M hrs'],
       ['Fatalities', snapshot.fatalities, 'count'],
       ['LTIs', snapshot.lostTimeInjuries, 'count'],
       ['Near Misses', snapshot.nearMisses, 'count'],
       ['Total Man Hours', snapshot.totalManHours, 'hours'],
       ['Action Completion Rate', snapshot.actionCompletionRate, '%'],
-      ['Training Compliance', snapshot.trainingComplianceRate, '%'],
+      ['Training Compliance', snapshot.trainingComplianceRate ?? 'not available', '%'],
     ];
     const csv = rows.map((r) => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -326,7 +330,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
           </h2>
           <p className="text-sm text-slate-500 mt-0.5">
             {periodRange.from.toLocaleDateString()} — {periodRange.to.toLocaleDateString()}
-            &nbsp;·&nbsp;{snapshot.totalManHours.toLocaleString()} exposure hours
+            &nbsp;·&nbsp;{snapshot.hoursLogged ? `${snapshot.totalManHours.toLocaleString()} exposure hours logged` : 'no exposure hours logged'}
           </p>
         </div>
 
@@ -395,13 +399,19 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
         ))}
       </div>
 
+      {!snapshot.hoursLogged && (
+        <div role="status" data-testid="kpi-no-hours" className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950 dark:border-amber-800 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+          No man-hours are logged for this period, so injury rates cannot be worked out and are not shown. Log the hours under Man-Hours.
+        </div>
+      )}
+
       {/* ── Lagging KPIs ── */}
       {activeTab === 'lagging' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <KpiCard
               label="LTIFR"
-              value={showOsha ? isoToOsha(snapshot.ltifr) : snapshot.ltifr}
+              value={rate(snapshot.ltifr)}
               unit={showOsha ? 'per 200K hrs' : 'per 1M hrs'}
               trend={snapshot.trends.ltifr}
               benchmark={benchmark?.ltifr}
@@ -410,7 +420,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
             />
             <KpiCard
               label="TRIFR"
-              value={showOsha ? isoToOsha(snapshot.trifr) : snapshot.trifr}
+              value={rate(snapshot.trifr)}
               unit={showOsha ? 'per 200K hrs' : 'per 1M hrs'}
               trend={snapshot.trends.trifr}
               benchmark={benchmark?.trifr}
@@ -419,8 +429,8 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
             />
             <KpiCard
               label="Near-Miss Rate"
-              value={showOsha ? isoToOsha(snapshot.nmfr) : snapshot.nmfr}
-              unit="per 1M hrs"
+              value={rate(snapshot.nmfr)}
+              unit={showOsha ? 'per 200K hrs' : 'per 1M hrs'}
               trend={snapshot.trends.nmfr}
               upIsBad={false}
               color="blue"
@@ -433,7 +443,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
               trend={snapshot.trends.sr}
               benchmark={benchmark?.sr}
               color="purple"
-              description="Days lost to injury per million exposure hours"
+              description={snapshot.sr === null && snapshot.hoursLogged ? 'Not available: lost days are not recorded for every lost-time injury' : 'Days lost to injury per million exposure hours'}
             />
           </div>
 
@@ -513,12 +523,12 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip
                 contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 20px rgba(0,0,0,0.15)' }}
-                formatter={(v: number) => v.toFixed(2)}
+                formatter={(v: number | null) => (v === null || v === undefined ? 'not available' : v.toFixed(2))}
               />
               <Legend />
               {benchmark && (
                 <ReferenceLine y={benchmark.ltifr} stroke="#ef4444" strokeDasharray="4 4"
-                  label={{ value: `Industry LTIFR: ${benchmark.ltifr}`, fontSize: 10, fill: '#ef4444', position: 'insideTopRight' }}
+                  label={{ value: `Illustrative industry LTIFR (unverified): ${benchmark.ltifr}`, fontSize: 10, fill: '#ef4444', position: 'insideTopRight' }}
                 />
               )}
               <Line type="monotone" dataKey="ltifr" stroke="#ef4444" strokeWidth={2} dot={false} name="LTIFR" />

@@ -380,10 +380,10 @@ export async function exportKpiPdf(
   title = 'KPI Report',
 ): Promise<void> {
   const rows = [
-    { metric: 'LTIFR',                    value: snapshot.ltifr?.toFixed(2) ?? '0',   unit: 'per 1M hrs' },
-    { metric: 'TRIFR',                    value: snapshot.trifr?.toFixed(2) ?? '0',   unit: 'per 1M hrs' },
-    { metric: 'Near-Miss Rate',            value: snapshot.nmfr?.toFixed(2) ?? '0',    unit: 'per 1M hrs' },
-    { metric: 'Severity Rate',            value: snapshot.sr?.toFixed(2) ?? '0',      unit: 'lost days / 1M hrs' },
+    { metric: 'LTIFR',                    value: snapshot.ltifr?.toFixed(2) ?? 'not available', unit: 'per 1M hrs' },
+    { metric: 'TRIFR',                    value: snapshot.trifr?.toFixed(2) ?? 'not available', unit: 'per 1M hrs' },
+    { metric: 'Near-Miss Rate',            value: snapshot.nmfr?.toFixed(2) ?? 'not available', unit: 'per 1M hrs' },
+    { metric: 'Severity Rate',            value: snapshot.sr?.toFixed(2) ?? 'not available', unit: 'lost days / 1M hrs' },
     { metric: 'Fatalities',               value: String(snapshot.fatalities ?? 0),    unit: 'count' },
     { metric: 'Lost Time Injuries',       value: String(snapshot.lostTimeInjuries ?? 0), unit: 'count' },
     { metric: 'Medical Treatment Cases',  value: String(snapshot.medicalTreatmentCases ?? 0), unit: 'count' },
@@ -391,7 +391,7 @@ export async function exportKpiPdf(
     { metric: 'Total Lost Days',          value: String(snapshot.totalLostDays ?? 0), unit: 'days' },
     { metric: 'Total Man Hours',          value: snapshot.totalManHours?.toLocaleString() ?? '0', unit: 'hours' },
     { metric: 'Action Completion Rate',   value: `${snapshot.actionCompletionRate ?? 0}%`, unit: '' },
-    { metric: 'Training Compliance',      value: `${snapshot.trainingComplianceRate ?? 0}%`, unit: '' },
+    { metric: 'Training Compliance',      value: typeof snapshot.trainingComplianceRate === 'number' ? `${snapshot.trainingComplianceRate}%` : 'not available', unit: '' },
     { metric: 'TBT Sessions',             value: String(snapshot.toolboxTalksHeld ?? 0), unit: 'sessions' },
     { metric: 'Inspections Completed',    value: String(snapshot.inspectionsCompleted ?? 0), unit: 'inspections' },
   ];

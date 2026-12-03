@@ -3,6 +3,7 @@
 //   npm run test:ptw        the permit-to-work suite
 //   npm run test:actions    the actions suite and the shared rules (counters, notifications)
 //   npm run test:incidents  the incident-report suite
+//   npm run test:kpi        the KPI calculations and the screens that show them
 //   npm run test:all        everything
 //
 //   PTW      tests/ptw.lib.test.ts          the permit engine, gates, validity, gas, SIMOPS
@@ -33,7 +34,8 @@ const SUITES = {
 SUITES.incidents = [
   'incidents.lib.test', 'incidents.rules.sim.test', 'incidents.service.test', 'incidents.ui.test', 'incidents.migrate.test',
 ];
-SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents];
+SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];

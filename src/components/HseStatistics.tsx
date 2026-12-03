@@ -1,5 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { countsInStatistics } from '../lib/incidents/model';
+import { calculateKpiSnapshot, isoToOsha } from '../lib/kpiCalculations';
+import { hoursInPeriod } from '../lib/manHours';
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid,
@@ -121,7 +123,7 @@ const PeriodSelector: React.FC<{
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export const HseStatistics: React.FC = () => {
-  const { reportList: allReports, inspectionList: allInspections, ptwList: allPtws, projects } = useDataContext();
+  const { reportList: allReports, inspectionList: allInspections, ptwList: allPtws, projects, manHoursEntries } = useDataContext();
   const { usersList, activeOrg } = useAppContext();
   const { error: toastError } = useToast();
   const [scopeProjectId, setScopeProjectId] = useState<string>('all');
@@ -134,30 +136,35 @@ export const HseStatistics: React.FC = () => {
   const scopeLabel = scopeProjectId === 'all' ? 'All Projects (Organization-wide)' : (projects.find(p => p.id === scopeProjectId)?.name || 'Unknown Project');
   const [period, setPeriod] = useState('6M');
 
-  // ── Core metrics ───────────────────────────────────────────────────────────
+  // ── Core metrics (year to date) ────────────────────────────────────────────
+  // Rates come from the shared KPI calculation, per 1,000,000 hours, with the hours logged under Man-Hours for this
+  // scope. With no hours logged there is no rate (null), never an estimate.
 
   const metrics = useMemo(() => {
-    const totalHours     = (usersList.length || 50) * 160 * 12;
-    const lti            = reportList.filter(r => r.type === 'Lost Time Injury (LTI)').length;
-    const recordable     = reportList.filter(r => !['Positive Observation','Near Miss','Unsafe Act','Unsafe Condition'].includes(r.type)).length;
-    const nearMiss       = reportList.filter(r => r.type === 'Near Miss').length;
-    const ltir           = totalHours > 0 ? +(lti * 200000 / totalHours).toFixed(2) : 0;
-    const trir           = totalHours > 0 ? +(recordable * 200000 / totalHours).toFixed(2) : 0;
-    const dart           = totalHours > 0 ? +((lti * 5) * 200000 / totalHours).toFixed(2) : 0;
+    const now  = new Date();
+    const from = new Date(now.getFullYear(), 0, 1);
+    const hours = hoursInPeriod(manHoursEntries, from, now, scopeProjectId);
+    const snap = calculateKpiSnapshot({ reports: reportList, totalManHours: hours.hours, totalWorkers: hours.workers, period: { from, to: now } });
     const inspDone       = inspectionList.filter(i => ['Approved','Closed'].includes(i.status)).length;
     const inspRate       = inspectionList.length > 0 ? Math.round(inspDone / inspectionList.length * 100) : 100;
-    const safetyScore    = Math.max(0, Math.round(100 - ltir * 10 - trir * 4 - (reportList.filter(r => r.status !== 'closed').length * 2)));
-    return { totalHours, lti, recordable, nearMiss, ltir, trir, dart, inspRate, safetyScore, totalReports: reportList.length };
-  }, [reportList, inspectionList, usersList]);
+    // A composite index with weights of its own (not from any standard); only worked out when there are rates to use.
+    const safetyScore    = snap.hoursLogged
+      ? Math.max(0, Math.round(100 - isoToOsha(snap.ltifr ?? 0) * 10 - isoToOsha(snap.trifr ?? 0) * 4 - (reportList.filter(r => r.status !== 'closed').length * 2)))
+      : null;
+    return {
+      totalHours: snap.totalManHours, hoursLogged: snap.hoursLogged, lti: snap.lostTimeInjuries, recordable: snap.totalRecordableIncidents,
+      nearMiss: snap.nearMisses, ltifr: snap.ltifr, trifr: snap.trifr, dart: snap.dar, inspRate, safetyScore, totalReports: reportList.length,
+    };
+  }, [reportList, inspectionList, manHoursEntries, scopeProjectId]);
 
   const handleExport = async () => {
     setIsExporting(true);
     try {
       const rows = [
-        { metric: 'LTIR',              value: metrics.ltir,      unit: 'Target ≤ 0.50' },
-        { metric: 'TRIR',              value: metrics.trir,      unit: 'Target ≤ 1.00' },
-        { metric: 'DART Rate',         value: metrics.dart,      unit: 'Days away / restricted' },
-        { metric: 'Safety Score',      value: `${metrics.safetyScore}%`, unit: 'Composite index' },
+        { metric: 'LTIFR',             value: metrics.ltifr ?? 'not available', unit: 'per 1,000,000 hours, year to date' },
+        { metric: 'TRIFR',             value: metrics.trifr ?? 'not available', unit: 'per 1,000,000 hours, year to date' },
+        { metric: 'DART Rate',         value: metrics.dart ?? 'not available',  unit: 'per 200,000 hours (OSHA), year to date' },
+        { metric: 'Safety Score',      value: metrics.safetyScore === null ? 'not available' : `${metrics.safetyScore}%`, unit: 'Composite index' },
         { metric: 'Total Reports',     value: metrics.totalReports, unit: '' },
         { metric: 'Near Misses',       value: metrics.nearMiss,  unit: '' },
         { metric: 'Inspection Rate',   value: `${metrics.inspRate}%`, unit: '' },
@@ -200,7 +207,8 @@ export const HseStatistics: React.FC = () => {
       const rd = new Date(r.occurred_at || r.reported_at);
       return rd.getMonth() === mo && rd.getFullYear() === yr;
     });
-    const hours = (usersList.length || 50) * 160;
+    // hours logged under Man-Hours in that month, for this scope; none logged means no rate for the month
+    const hrs   = hoursInPeriod(manHoursEntries, new Date(yr, mo, 1), new Date(yr, mo + 1, 0), scopeProjectId).hours;
     const lti   = recs.filter(r => r.type === 'Lost Time Injury (LTI)').length;
     const inc   = recs.filter(r => !['Positive Observation','Near Miss'].includes(r.type)).length;
     const nm    = recs.filter(r => r.type === 'Near Miss').length;
@@ -208,8 +216,8 @@ export const HseStatistics: React.FC = () => {
       const rd = new Date(r.created_at || '');
       return rd.getMonth() === mo && rd.getFullYear() === yr;
     }).length;
-    return { month: label, incidents: inc, nearMiss: nm, lti, ltir: hours > 0 ? +(lti * 200000 / hours).toFixed(2) : 0, inspections: insp };
-  }), [reportList, inspectionList, usersList, monthCount]);
+    return { month: label, incidents: inc, nearMiss: nm, lti, ltifr: hrs > 0 ? +(lti * 1000000 / hrs).toFixed(2) : null, inspections: insp };
+  }), [reportList, inspectionList, manHoursEntries, scopeProjectId, monthCount]);
 
   // ── Incident type breakdown ────────────────────────────────────────────────
 
@@ -259,10 +267,10 @@ export const HseStatistics: React.FC = () => {
 
       {/* KPI strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatTile label="LTIR"         value={metrics.ltir}      sub="Target ≤ 0.50"         color={COLORS.red}     icon={AlertTriangle} trend={metrics.ltir <= 0.5 ? 'down' : 'up'} good="down" />
-        <StatTile label="TRIR"         value={metrics.trir}      sub="Target ≤ 1.00"         color={COLORS.amber}   icon={Activity}      trend={metrics.trir <= 1.0 ? 'down' : 'up'} good="down" />
-        <StatTile label="DART Rate"    value={metrics.dart}      sub="Days away / restricted" color={COLORS.blue}    icon={Clock}         trend={metrics.dart <= 0.8 ? 'down' : 'up'} good="down" />
-        <StatTile label="Safety Score" value={`${metrics.safetyScore}%`} sub="Composite index" color={COLORS.primary} icon={Shield}       trend={metrics.safetyScore >= 80 ? 'up' : 'down'} good="up" />
+        <StatTile label="LTIFR"        value={metrics.ltifr ?? '—'} sub={metrics.hoursLogged ? 'per 1M hours, year to date' : 'No man-hours logged'} color={COLORS.red}     icon={AlertTriangle} />
+        <StatTile label="TRIFR"        value={metrics.trifr ?? '—'} sub={metrics.hoursLogged ? 'per 1M hours, year to date' : 'No man-hours logged'} color={COLORS.amber}   icon={Activity} />
+        <StatTile label="DART Rate"    value={metrics.dart ?? '—'}  sub={metrics.hoursLogged ? 'per 200K hours (OSHA), year to date' : 'No man-hours logged'} color={COLORS.blue}    icon={Clock} />
+        <StatTile label="Safety Score" value={metrics.safetyScore === null ? '—' : `${metrics.safetyScore}%`} sub={metrics.hoursLogged ? 'Composite index' : 'No man-hours logged'} color={COLORS.primary} icon={Shield} trend={metrics.safetyScore === null ? undefined : metrics.safetyScore >= 80 ? 'up' : 'down'} good="up" />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -273,7 +281,7 @@ export const HseStatistics: React.FC = () => {
       </div>
 
       {/* LTIR / TRIR trend */}
-      <ChartCard title="LTIR & TRIR Monthly Trend" sub="Rate per 200,000 man hours worked">
+      <ChartCard title="LTIFR Monthly Trend" sub="Rate per 1,000,000 man hours logged; a month with no hours logged has no point">
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={monthlyTrend} margin={{ top: 5, right: 10, bottom: 5, left: -10 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" />
@@ -281,7 +289,7 @@ export const HseStatistics: React.FC = () => {
             <YAxis tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
             <Tooltip content={<GiqTooltip />} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="ltir" name="LTIR" stroke={COLORS.red}   strokeWidth={2} dot={{ r: 3 }} />
+            <Line type="monotone" dataKey="ltifr" name="LTIFR" stroke={COLORS.red}   strokeWidth={2} dot={{ r: 3 }} />
             <Line type="monotone" dataKey="lti"  name="LTIs" stroke={COLORS.amber} strokeWidth={2} dot={{ r: 3 }} strokeDasharray="5 5" />
           </LineChart>
         </ResponsiveContainer>
@@ -384,15 +392,15 @@ export const HseStatistics: React.FC = () => {
       </div>
 
       {/* OSHA benchmarks */}
-      <ChartCard title="KPI vs Industry Benchmark" sub="OSHA Construction sector averages">
+      <ChartCard title="KPI vs Industry Benchmark" sub="Illustrative OSHA-scale figures (unverified); your rate is shown per 200,000 hours here">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
           {[
-            { label: 'LTIR',     your: metrics.ltir, industry: 1.2,  target: 0.5,  color: COLORS.red },
-            { label: 'TRIR',     your: metrics.trir, industry: 2.5,  target: 1.0,  color: COLORS.amber },
+            { label: 'LTIR',     your: metrics.ltifr === null ? null : isoToOsha(metrics.ltifr), industry: 1.2,  target: 0.5,  color: COLORS.red },
+            { label: 'TRIR',     your: metrics.trifr === null ? null : isoToOsha(metrics.trifr), industry: 2.5,  target: 1.0,  color: COLORS.amber },
             { label: 'DART Rate',your: metrics.dart, industry: 2.0,  target: 0.8,  color: COLORS.blue },
           ].map(b => {
-            const aboveIndustry = b.your > b.industry;
-            const aboveTarget   = b.your > b.target;
+            const aboveIndustry = b.your !== null && b.your > b.industry;
+            const aboveTarget   = b.your !== null && b.your > b.target;
             return (
               <div key={b.label} className="rounded-xl p-4"
                 style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-default)' }}>
@@ -400,7 +408,7 @@ export const HseStatistics: React.FC = () => {
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span style={{ color: 'var(--text-muted)' }}>Your rate</span>
-                    <span className="font-bold" style={{ color: aboveTarget ? '#ef4444' : '#10b981' }}>{b.your}</span>
+                    <span className="font-bold" style={{ color: b.your === null ? 'var(--text-muted)' : aboveTarget ? '#ef4444' : '#10b981' }}>{b.your ?? '—'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span style={{ color: 'var(--text-muted)' }}>Target</span>
@@ -412,9 +420,9 @@ export const HseStatistics: React.FC = () => {
                   </div>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5 text-xs font-semibold"
-                  style={{ color: aboveIndustry ? '#ef4444' : '#10b981' }}>
-                  {aboveIndustry ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                  {aboveIndustry ? 'Above industry avg' : 'Below industry avg'}
+                  style={{ color: b.your === null ? 'var(--text-muted)' : aboveIndustry ? '#ef4444' : '#10b981' }}>
+                  {b.your === null ? null : aboveIndustry ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                  {b.your === null ? 'No man-hours logged' : aboveIndustry ? 'Above industry avg' : 'Below industry avg'}
                 </div>
               </div>
             );

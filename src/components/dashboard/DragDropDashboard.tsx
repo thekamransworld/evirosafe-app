@@ -33,6 +33,7 @@ import React, {
   useState, useRef, useCallback, useMemo, useEffect,
 } from 'react';
 import { countsInStatistics } from '../../lib/incidents/model';
+import { hoursInPeriod } from '../../lib/manHours';
 import {
   BarChart2, AlertTriangle, CheckCircle2, Clock, Users,
   Shield, Leaf, Activity, BookOpen, Zap, FileText,
@@ -141,7 +142,7 @@ function saveLayout(layout: LayoutItem[]): void {
 
 interface KpiMetricWidgetProps {
   label: string;
-  value: number | string;
+  value: number | string | null;
   unit?: string;
   trend?: 'up' | 'down' | 'flat';
   upIsBad?: boolean;
@@ -174,7 +175,7 @@ const KpiMetricWidget: React.FC<KpiMetricWidgetProps> = ({
       <div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
           <span style={{ fontSize: 32, fontWeight: 500, color: 'var(--color-text-primary)', lineHeight: 1 }}>
-            {typeof value === 'number' ? (value < 10 ? value.toFixed(2) : Math.round(value)) : value}
+            {value === null || value === undefined ? '—' : typeof value === 'number' ? (value < 10 ? value.toFixed(2) : Math.round(value)) : value}
           </span>
           {unit && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{unit}</span>}
         </div>
@@ -272,33 +273,33 @@ const WidgetContent: React.FC<WidgetContentProps> = ({ id, snapshot, data, onNav
     case 'ltifr':
       return <KpiMetricWidget label="LTIFR" value={snapshot.ltifr} unit="per 1M hrs"
         trend={snapshot.trends?.ltifr} upIsBad color="#A32D2D"
-        description="Lost Time Injury Frequency Rate" />;
+        description={snapshot.hoursLogged ? 'Lost Time Injury Frequency Rate' : 'Not available: no man-hours logged'} />;
 
     case 'trifr':
       return <KpiMetricWidget label="TRIFR" value={snapshot.trifr} unit="per 1M hrs"
         trend={snapshot.trends?.trifr} upIsBad color="#BA7517"
-        description="Total Recordable Injury Rate" />;
+        description={snapshot.hoursLogged ? 'Total Recordable Injury Rate' : 'Not available: no man-hours logged'} />;
 
     case 'near_miss':
       return <KpiMetricWidget label="Near-Miss Rate" value={snapshot.nmfr} unit="per 1M hrs"
         trend={snapshot.trends?.nmfr} upIsBad={false} color="#185FA5"
-        description="Higher reporting = better safety culture" />;
+        description={snapshot.hoursLogged ? 'Higher reporting = better safety culture' : 'Not available: no man-hours logged'} />;
 
     case 'severity_rate':
       return <KpiMetricWidget label="Severity Rate" value={snapshot.sr} unit="lost days/1M hrs"
         trend={snapshot.trends?.sr} upIsBad color="#534AB7"
-        description="Days lost per million exposure hours" />;
+        description={!snapshot.hoursLogged ? 'Not available: no man-hours logged' : snapshot.sr === null ? 'Not available: lost days are not recorded' : 'Days lost per million exposure hours'} />;
 
     case 'open_actions': {
       // Only actions made by the action tracker count; old, unimported ones are shown on the tracker itself.
       const open = summarize((data.actionItems ?? []).filter((a: any) => a.number), ymd(Date.now())).live;
-      return <KpiMetricWidget label="Open Actions" value={open}
+      return <KpiMetricWidget label="Open Actions" value={String(open)}
         upIsBad description="Actions requiring attention" color="#185FA5" />;
     }
 
     case 'overdue_actions': {
       const overdue = summarize((data.actionItems ?? []).filter((a: any) => a.number), ymd(Date.now())).overdue;
-      return <KpiMetricWidget label="Overdue Actions" value={overdue}
+      return <KpiMetricWidget label="Overdue Actions" value={String(overdue)}
         upIsBad color="#A32D2D" description="Past their due date" />;
     }
 
@@ -330,18 +331,19 @@ const WidgetContent: React.FC<WidgetContentProps> = ({ id, snapshot, data, onNav
     }
 
     case 'training_compliance': {
-      const rate = snapshot.trainingComplianceRate ?? 0;
-      const color = rate >= 80 ? '#3B6D11' : rate >= 60 ? '#BA7517' : '#A32D2D';
+      const known = typeof snapshot.trainingComplianceRate === 'number';
+      const rate: number = known ? snapshot.trainingComplianceRate : 0;
+      const color = !known ? 'var(--color-text-secondary)' : rate >= 80 ? '#3B6D11' : rate >= 60 ? '#BA7517' : '#A32D2D';
       return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <p style={{ fontSize: 11, fontWeight: 500, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Training Compliance</p>
           <div>
-            <p style={{ fontSize: 32, fontWeight: 500, color, lineHeight: 1 }}>{rate}%</p>
+            <p style={{ fontSize: 32, fontWeight: 500, color, lineHeight: 1 }}>{known ? `${rate}%` : '—'}</p>
             <div style={{ height: 6, borderRadius: 3, background: 'var(--color-background-secondary)', marginTop: 8, overflow: 'hidden' }}>
               <div style={{ width: `${rate}%`, height: '100%', background: color, borderRadius: 3 }} />
             </div>
           </div>
-          <p style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>Workers with current certifications</p>
+          <p style={{ fontSize: 11, color: 'var(--color-text-secondary)' }}>{known ? 'Workers with current certifications' : 'Not available: not wired to the training records yet'}</p>
         </div>
       );
     }
@@ -538,7 +540,7 @@ interface DragDropDashboardProps {
 }
 
 export const DragDropDashboard: React.FC<DragDropDashboardProps> = ({ onNavigate }) => {
-  const { reportList: allReports, ptwList, actionItems, trainingRecordList } = useDataContext();
+  const { reportList: allReports, ptwList, actionItems, trainingRecordList, manHoursEntries } = useDataContext();
   // Drafts and cancelled reports are not incidents that happened: they stay out of every figure.
   const reportList = useMemo(() => allReports.filter(countsInStatistics), [allReports]);
   const { activeOrg, usersList } = useAppContext();
@@ -553,12 +555,17 @@ export const DragDropDashboard: React.FC<DragDropDashboardProps> = ({ onNavigate
   useEffect(() => { saveLayout(layout); }, [layout]);
 
   // KPI snapshot
-  const snapshot = useMemo(() => calculateKpiSnapshot({
-    reports:      reportList,
-    totalManHours: (activeOrg as any)?.employee_count ?? 50 * 176 * 12,
-    totalWorkers:  (activeOrg as any)?.employee_count ?? 50,
-    period: { from: new Date(new Date().getFullYear(), 0, 1), to: new Date() },
-  }), [reportList, activeOrg]);
+  // Year to date. Exposure hours come from the Man-Hours log only: with none logged there are no rates, not made-up ones.
+  const snapshot = useMemo(() => {
+    const period = { from: new Date(new Date().getFullYear(), 0, 1), to: new Date() };
+    const hours = hoursInPeriod(manHoursEntries, period.from, period.to);
+    return calculateKpiSnapshot({
+      reports:       reportList,
+      totalManHours: hours.hours,
+      totalWorkers:  hours.workers || ((activeOrg as any)?.employee_count ?? 0),
+      period,
+    });
+  }, [reportList, activeOrg, manHoursEntries]);
 
   // Cert alerts
   const certAlertSummary = useMemo(

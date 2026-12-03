@@ -154,12 +154,12 @@ NOT ENFORCED    that every linked action is closed before an incident closes (a 
                 investigator is a real person of the organisation, that a root-cause analysis record
                 exists (only that one is named), and the contents of the free-text fields beyond length.
                 Reports made before the injury details were separated still carry them inside the report,
-                readable by everyone who can read it, until a one-off script moves them.
+                readable by everyone who can read it. They are not moved.
 ```
 
 ## Known limits
 
-- **Reports made before the injury details were separated still carry them inside the report**, readable by everyone who can read it, a read-only client viewer included, until a one-off script moves them. That script is a later step.
+- **Reports made before the injury details were separated still carry them inside the report**, readable by everyone who can read it, a read-only client viewer included. They are not moved: that was decided.
 - **A draft is readable by everyone who can read the project's reports.** The app has no screen that saves a draft yet; reports are submitted when they are made.
 - The data-subject export on the GDPR screen matches reports partly by fields they do not carry, and does not read the private injury documents. That is a later step.
 - **Evidence photos** are stored as links to the upload service. These rules do not control who can open them.

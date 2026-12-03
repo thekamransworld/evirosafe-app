@@ -48,6 +48,7 @@ import {
 } from '../../lib/exportUtils';
 import { calculateKpiSnapshot } from '../../lib/kpiCalculations';
 import { countsInStatistics } from '../../lib/incidents/model';
+import { hoursInPeriod } from '../../lib/manHours';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -261,16 +262,16 @@ const EXPORT_MODULES: ExportModule[] = [
       { key: 'unit',   label: 'Unit',  width: 25 },
     ],
     getData: (ctx) => [
-      { metric: 'LTIFR',                   value: ctx.snapshot.ltifr?.toFixed(2),  unit: 'per 1M hrs' },
-      { metric: 'TRIFR',                   value: ctx.snapshot.trifr?.toFixed(2),  unit: 'per 1M hrs' },
-      { metric: 'Near-Miss Rate',          value: ctx.snapshot.nmfr?.toFixed(2),   unit: 'per 1M hrs' },
-      { metric: 'Severity Rate',           value: ctx.snapshot.sr?.toFixed(2),     unit: 'lost days / 1M hrs' },
+      { metric: 'LTIFR',                   value: ctx.snapshot.ltifr?.toFixed(2) ?? 'not available',  unit: 'per 1M hrs' },
+      { metric: 'TRIFR',                   value: ctx.snapshot.trifr?.toFixed(2) ?? 'not available',  unit: 'per 1M hrs' },
+      { metric: 'Near-Miss Rate',          value: ctx.snapshot.nmfr?.toFixed(2) ?? 'not available',   unit: 'per 1M hrs' },
+      { metric: 'Severity Rate',           value: ctx.snapshot.sr?.toFixed(2) ?? 'not available',     unit: 'lost days / 1M hrs' },
       { metric: 'Fatalities',              value: ctx.snapshot.fatalities,          unit: 'count' },
       { metric: 'Lost Time Injuries',      value: ctx.snapshot.lostTimeInjuries,   unit: 'count' },
       { metric: 'Near Misses',             value: ctx.snapshot.nearMisses,          unit: 'count' },
       { metric: 'Total Man Hours',         value: ctx.snapshot.totalManHours,       unit: 'hours' },
       { metric: 'Action Completion Rate',  value: `${ctx.snapshot.actionCompletionRate}%`,  unit: '' },
-      { metric: 'Training Compliance',     value: `${ctx.snapshot.trainingComplianceRate}%`, unit: '' },
+      { metric: 'Training Compliance',     value: typeof ctx.snapshot.trainingComplianceRate === 'number' ? `${ctx.snapshot.trainingComplianceRate}%` : 'not available', unit: '' },
       { metric: 'TBT Sessions',            value: ctx.snapshot.toolboxTalksHeld,    unit: 'sessions' },
     ],
   },
@@ -400,7 +401,7 @@ const FormatBadge: React.FC<{
 export const DataExportHub: React.FC = () => {
   const {
     reportList, ptwList, inspectionList, actionItems,
-    trainingRecordList, trainingSessionList, tbtList, projects,
+    trainingRecordList, trainingSessionList, tbtList, projects, manHoursEntries,
   } = useDataContext();
   const { activeUser, activeOrg, usersList } = useAppContext();
 
@@ -423,12 +424,16 @@ export const DataExportHub: React.FC = () => {
     [period, customFrom, customTo],
   );
 
-  const snapshot = useMemo(() => calculateKpiSnapshot({
-    reports: reportList.filter(countsInStatistics),
-    totalManHours: ((activeOrg as any)?.employee_count ?? 50) * 176 * 12,
-    totalWorkers:  (activeOrg as any)?.employee_count ?? 50,
-    period:        periodRange,
-  }), [reportList, activeOrg, periodRange]);
+  // Exposure hours come from the Man-Hours log only; with none logged the rates are "not available", never estimated.
+  const snapshot = useMemo(() => {
+    const hours = hoursInPeriod(manHoursEntries, periodRange.from, periodRange.to);
+    return calculateKpiSnapshot({
+      reports: reportList.filter(countsInStatistics),
+      totalManHours: hours.hours,
+      totalWorkers:  hours.workers || ((activeOrg as any)?.employee_count ?? 0),
+      period:        periodRange,
+    });
+  }, [reportList, activeOrg, periodRange, manHoursEntries]);
 
   const exportCtx: ExportContext = useMemo(() => ({
     reportList, ptwList, inspectionList, actionItems,

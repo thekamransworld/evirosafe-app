@@ -43,6 +43,9 @@ export async function getDocFromServer(r: Ref) {
   return snap(r);
 }
 
+// Constraints that only shape a query's order or size: nothing here runs a live query with them, so they are inert.
+export const orderBy = (field: string, dir: string = 'asc') => ({ kind: 'orderBy', field, dir });
+export const limit = (n: number) => ({ kind: 'limit', n });
 export const where = (field: string, op: string, value: unknown) => ({ field, op, value });
 export const query = (col: Ref, ...constraints: Array<{ field: string; op: string; value: unknown }>) => ({ col, constraints });
 export async function getDocs(q: { col: Ref; constraints: Array<{ field: string; op: string; value: unknown }> }) { return getDocsFromServer(q); }

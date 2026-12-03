@@ -332,7 +332,7 @@ export function buildIncidentsRules(m) {
     //                 investigator is a real person of the organisation, that a root-cause analysis record
     //                 exists (only that one is named), and the contents of the free-text fields beyond length.
     //                 Reports made before the injury details were separated still carry them inside the report,
-    //                 readable by everyone who can read it, until a one-off script moves them.
+    //                 readable by everyone who can read it. They are not moved.
 `;
   const matchText = matches.map(mt => {
     const lines = [`    match ${mt.path} {`];
