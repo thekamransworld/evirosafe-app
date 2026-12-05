@@ -232,6 +232,7 @@ export async function exportTableToPdf(
 /**
  * Export a single incident report to a formatted PDF.
  */
+// Superseded for incident reports by src/lib/incidents/pdf.ts (this one reads fields that reports do not have).
 export async function exportReportToPdf(
   report: Record<string, any>,
   orgName: string,

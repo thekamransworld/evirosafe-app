@@ -9,7 +9,9 @@ import { InjuryRows } from './incidents/InjuryDetails';
 import { useAppContext, useDataContext } from '../contexts';
 import { LinkedActions } from './actions/LinkedActions';
 import { generateReportSummary } from '../services/geminiService';
-import { exportReportToPdf } from '../lib/exportUtils';
+import { downloadIncidentPdf } from '../lib/incidents/pdf';
+import { canSeeInjury } from '../lib/incidents/private';
+import { readInjuryDetails } from '../services/incidentsService';
 import { useToast } from './ui/Toast';
 import {
   X, AlertTriangle, MapPin, Calendar, User as UserIcon,
@@ -109,7 +111,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
 }) => {
   const { info, success, error: toastError } = useToast();
   const { can, activeOrg } = useAppContext();
-  const { actionItems } = useDataContext();
+  const { actionItems, projects } = useDataContext();
   const [tab, setTab]             = useState<Tab>('workflow');
   const [aiSummary, setAiSummary] = useState('');
   const [loadingAI, setLoadingAI] = useState(false);
@@ -151,8 +153,23 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
   const handleExportPdf = async () => {
     setIsExporting(true);
     try {
-      await exportReportToPdf(report, activeOrg?.name ?? 'EviroSafe');
-      success('Report exported.');
+      // Injury details go into the file only if this person may read them; the database decides when they are read.
+      const numbered = !!(report as any).number;
+      const injury = numbered
+        ? (canSeeInjury(report as any, activeUser as any) ? await readInjuryDetails(report.id) : { state: 'restricted' as const })
+        : { state: 'none' as const };
+      const linked = ((actionItems ?? []) as any[]).filter(a => !!a.number && a.source?.type === 'incident' && a.source?.id === report.id);
+      const model = await downloadIncidentPdf({
+        report: report as any,
+        orgName: activeOrg?.name ?? 'EviroSafe',
+        projectName: ((projects ?? []) as any[]).find(p => p.id === (report as any).project_id)?.name,
+        people: users as any,
+        actions: numbered ? linked : undefined,
+        injury,
+        generatedBy: (activeUser as any)?.name,
+        now: Date.now(),
+      });
+      success(model.notices.length ? `Report exported. ${model.notices.join(' ')}` : 'Report exported.');
     } catch (err) {
       console.error('[ReportDetailModal] PDF export failed:', err);
       toastError('Could not export the report. Please try again.');
