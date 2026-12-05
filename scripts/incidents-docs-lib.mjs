@@ -149,7 +149,6 @@ export function buildIncidentsDoc(m, rulesText = '') {
     '- **The PDF cannot show Arabic.** Its built-in fonts draw Latin text only, so Arabic text in a report appears as "?" in the PDF (with a notice). Embedding an Arabic font is a later step.',
     '- The data-subject export on the GDPR screen matches reports partly by fields they do not carry, and does not read the private injury documents. That is a later step.',
     '- **Evidence photos** are stored as links to the upload service. These rules do not control who can open them.',
-    '- The dashboards and KPI screens still estimate man-hours (workers times average hours) instead of reading the Man-Hours log, so the injury rates they show are estimates. That is a later step.',
     '- A report reopened after an upgrade (an old report that was closed) has no triage record, so no root-cause analysis is required of it automatically, and it has no investigator until an HSE person names one.',
     '- The rules cannot check that the investigator is a real person of the organisation, or that the number printed on a report equals its counter value (only its format).',
     '- The Firestore emulator cannot run in this setup, so the rules are tested with the in-repo interpreter (`tests/helpers/rulesSim.ts`) and by deploying; the first real use on the live database is the final test.',

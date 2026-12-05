@@ -5,6 +5,7 @@
 //   npm run test:incidents  the incident-report suite
 //   npm run test:kpi        the KPI calculations and the screens that show them
 //   npm run test:all        everything
+//   node scripts/run-tests.mjs lock   only the interim role lock on inspections, audits, checklists and the log
 //
 //   PTW      tests/ptw.lib.test.ts          the permit engine, gates, validity, gas, SIMOPS
 //            tests/ptw.rules.sim.test.ts    the generated Firestore rules, run against the engine
@@ -15,6 +16,8 @@
 //   ACTIONS  tests/actions.*.test.ts(x)     engine, rules (against the engine and forged writes), service,
 //                                           screens, and the one-off import
 //   SHARED   tests/shared.*.test.ts         counters and notifications rules, the notification service
+//   LOCK     tests/lock.rules.sim.test.ts   the interim role lock on inspections, audits, checklists and the activity
+//                                           log, run against the real text of firestore.rules
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -35,7 +38,8 @@ SUITES.incidents = [
   'incidents.lib.test', 'incidents.rules.sim.test', 'incidents.service.test', 'incidents.ui.test', 'incidents.migrate.test', 'incidents.pdf.test',
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
-SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi];
+SUITES.lock = ['lock.rules.sim.test'];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];
