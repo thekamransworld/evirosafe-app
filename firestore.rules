@@ -487,17 +487,18 @@ service cloud.firestore {
       allow delete: if incPrivDeleteOk(docId, resource.data);
     }
     // <<< INCIDENTS
-    // ---- INTERIM ROLE LOCK: inspections, audits, checklist templates, checklist runs, activity log ----
+    // ---- INTERIM ROLE LOCK: inspections, audits, checklist templates and runs, man-hours, activity log ----
     // Until now these collections were open to every member of the organisation: a read-only client viewer could
     // create, change and delete them, and the activity log could be rewritten. Reading is exactly as it was. Writing
     // needs a role, from the lists the screens use (isStaff, isReviewer, isApprover in the COMMON section):
     //   inspections, audits, checklist_templates   created and changed by reviewers, deleted by approvers
+    //   man_hours_entries                          the same (the injury rates are computed from these hours)
     //   checklist_runs                             created by staff (workers included), never changed, deleted by approvers
     //   audit_logs                                 written once by any member of the organisation, never changed or deleted
     // An update cannot move a document to another organisation or to a project the writer cannot reach.
     // NOT ENFORCED: which status an inspection moves to, that the person who conducted an inspection is not the
     // one who approves it, project scoping of audits (they carry no project_id), and whom a log entry names.
-    // Phase 2 replaces these blocks with generated rules. tests/lock.rules.sim.test.ts runs this text.
+    // Phase 2 replaces the inspections, audits and checklist blocks with generated rules. tests/lock.rules.sim.test.ts runs this text.
     match /inspections/{docId} {
       allow read: if isAccessible(resource.data);
       allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
@@ -1215,7 +1216,14 @@ service cloud.firestore {
     match /site_access_logs/{docId}       { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
     // Read-only since the actions rebuild: its records were imported into `actions` (scripts/migrate-actions.mjs).
     match /corrective_actions/{docId}     { allow read: if isOrgScoped(resource.data); allow write: if false; }
-    match /man_hours_entries/{docId}      { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
+    // Interim role lock, see the note above the inspections rule.
+    match /man_hours_entries/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
     // Interim role lock, see the note above the inspections rule.
     match /audits/{docId} {
       allow read: if isOrgScoped(resource.data);

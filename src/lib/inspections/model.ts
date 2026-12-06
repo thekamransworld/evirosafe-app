@@ -1,0 +1,235 @@
+// The single table of truth for INSPECTIONS, AUDITS and QUICK CHECKS (the `inspections` collection): the kinds, the
+// stages, the steps, who may do each, the segregation rule, what must be true before a step (the gates), how a score
+// is made and how the numbers are written.
+//
+// Everything that decides "who may do what, from which stage, to which stage" lives HERE and nowhere else: the
+// screens read it to draw buttons, the engine reads it to check a step, and the rules generator (a later delivery)
+// reads it to produce the Firestore rules.
+//
+// THIS IS THE DECISION LAYER ONLY. Nothing in the app reads it yet; docs/INSPECTIONS_SYSTEM.md lists what is not
+// built (the database rules, the write plans, the service, the screens, the move of old records).
+//
+// Keep this file free of imports from the app: it must load in plain Node (esbuild).
+
+import {
+  APPROVERS, MIN_JUSTIFICATION_CHARS, MIN_REASON_CHARS, OVERRIDERS, REVIEWERS, STAFF, type Role,
+} from '../shared/roles';
+
+export { APPROVERS, MIN_JUSTIFICATION_CHARS, MIN_REASON_CHARS, OVERRIDERS, REVIEWERS, STAFF };
+export type { Role };
+
+// ─── Kinds ────────────────────────────────────────────────────────────────
+
+export const KINDS = ['inspection', 'audit', 'quick'] as const;
+export type Kind = (typeof KINDS)[number];
+
+export const KIND_LABEL: Record<Kind, string> = { inspection: 'Inspection', audit: 'Audit', quick: 'Quick check' };
+
+export const KIND_HELP: Record<Kind, string> = {
+  inspection: 'A planned site inspection with a checklist. Someone other than the conductor reviews it before it closes.',
+  audit: 'A planned audit against a checklist or a standard. An approver who is not the auditor closes it.',
+  quick: 'A short check done on the spot (a housekeeping round, a pre-start check). Completing it closes it; nobody reviews it.',
+};
+
+/** A record without a kind (made before this system) is an inspection. */
+export const DEFAULT_KIND: Kind = 'inspection';
+export const kindOf = (doc: { kind?: unknown } | null | undefined): Kind =>
+  (KINDS as readonly string[]).includes(String(doc?.kind)) ? (doc?.kind as Kind) : DEFAULT_KIND;
+
+/** Kinds that someone other than the conductor must review before they close. */
+export const REVIEWED_KINDS: readonly Kind[] = ['inspection', 'audit'];
+
+/** Who may conduct each kind: create it, start it, save its answers and submit it. */
+export const CONDUCTORS: Record<Kind, readonly Role[]> = { inspection: REVIEWERS, audit: REVIEWERS, quick: STAFF };
+
+/** Who may close (or send back) a submitted inspection or audit. A quick check closes when it is completed. */
+export const CLOSERS: Record<Kind, readonly Role[]> = { inspection: REVIEWERS, audit: APPROVERS, quick: [] };
+
+// ─── Stages ───────────────────────────────────────────────────────────────
+
+export const STAGES = ['scheduled', 'in_progress', 'submitted', 'closed', 'cancelled'] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const STAGE_LABEL: Record<Stage, string> = {
+  scheduled: 'Scheduled', in_progress: 'In progress', submitted: 'Submitted', closed: 'Closed', cancelled: 'Cancelled',
+};
+
+export const STAGE_HELP: Record<Stage, string> = {
+  scheduled: 'Planned for a date, with a conductor and a checklist. Nothing has been answered yet.',
+  in_progress: 'The conductor is answering the checklist and recording findings. Saving keeps it here.',
+  submitted: 'Finished by the conductor and waiting for review. Its findings are now actions with an owner and a due date.',
+  closed: 'Reviewed and closed (a quick check closes when it is completed). The answers and findings can no longer change.',
+  cancelled: 'Cancelled with a written reason. It stays in the register and is not counted.',
+};
+
+export const TERMINAL_STAGES: readonly Stage[] = ['closed', 'cancelled'];
+export const OPEN_STAGES: readonly Stage[] = ['scheduled', 'in_progress', 'submitted'];
+/** Still for the conductor to do: the only stages in which an inspection can be overdue. */
+export const TO_DO_STAGES: readonly Stage[] = ['scheduled', 'in_progress'];
+/** Answers and findings can change only in these stages, and only by the conductor. */
+export const ANSWERABLE_STAGES: readonly Stage[] = ['in_progress'];
+/** A cancelled record stays in the register but is left out of every count. */
+export const NOT_COUNTED_STAGES: readonly Stage[] = ['cancelled'];
+export const countsInStatistics = (r: { status?: unknown } | null | undefined): boolean =>
+  !(NOT_COUNTED_STAGES as readonly string[]).includes(String(r?.status ?? ''));
+
+/** The stages a new record may be created in. A quick check is started the moment it is made. */
+export const CREATE_STAGES: Record<Kind, readonly Stage[]> = {
+  inspection: ['scheduled', 'in_progress'], audit: ['scheduled', 'in_progress'], quick: ['in_progress'],
+};
+
+// ─── Steps ────────────────────────────────────────────────────────────────
+
+export type StepId = 'start' | 'reassign' | 'submit' | 'complete' | 'send_back' | 'close' | 'cancel' | 'reopen' | 'add_note';
+
+/**
+ * any        anyone whose role is allowed
+ * conductor  the assigned conductor
+ * reviewer   anyone whose role is allowed EXCEPT the conductor (segregation: you cannot review your own inspection)
+ * Administrators (OVERRIDERS) can do a conductor / reviewer step they are not entitled to, but only with a written
+ * justification, which is recorded and flagged in the history.
+ */
+export type ActorRule = 'any' | 'conductor' | 'reviewer';
+export type Tone = 'primary' | 'neutral' | 'warning' | 'danger';
+/** The signed record a step stamps (who, and the server's time). */
+export type RecordName = 'submission' | 'closure';
+
+export type GateId = 'template' | 'conductor' | 'answered' | 'findings' | 'findings_complete';
+
+export interface StepDef {
+  id: StepId;
+  label: string;
+  from: readonly Stage[];
+  /** The stage it moves to, or 'SAME' for a step that leaves the stage as it is. */
+  to: Stage | 'SAME';
+  /** Every role that may do it for any kind; `rolesByKind` narrows it for a kind. */
+  roles: readonly Role[];
+  rolesByKind?: Partial<Record<Kind, readonly Role[]>>;
+  actor: ActorRule;
+  /** A written note (the history note) is mandatory. */
+  reason: boolean;
+  /** Shortest acceptable note; defaults to MIN_REASON_CHARS. */
+  minNote?: number;
+  tone: Tone;
+  /** Top-level fields this step may change besides the standard ones (status, history, times). */
+  writes: readonly string[];
+  /** Fields that must actually change in this step. */
+  requiredWrites?: readonly string[];
+  record?: RecordName;
+  onlyKinds?: readonly Kind[];
+  exceptKinds?: readonly Kind[];
+  /** The step turns the findings that have no action yet into actions, in the same transaction. */
+  createsActions?: boolean;
+}
+
+const ANSWER_FIELDS = ['answers', 'findings', 'closing_notes', 'score'] as const;
+
+export const STEPS: Record<StepId, StepDef> = {
+  start: {
+    id: 'start', label: 'Start', from: ['scheduled'], to: 'in_progress',
+    roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary', writes: [],
+    exceptKinds: ['quick'],
+  },
+  reassign: {
+    id: 'reassign', label: 'Change conductor', from: ['scheduled', 'in_progress'], to: 'SAME',
+    roles: REVIEWERS, actor: 'any', reason: true, tone: 'warning', writes: ['conductor_id'], requiredWrites: ['conductor_id'],
+    exceptKinds: ['quick'],
+  },
+  submit: {
+    id: 'submit', label: 'Submit for review', from: ['in_progress'], to: 'submitted',
+    roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary',
+    writes: [...ANSWER_FIELDS, 'submission'], requiredWrites: ['submission'], record: 'submission', createsActions: true,
+    onlyKinds: ['inspection', 'audit'],
+  },
+  complete: {
+    id: 'complete', label: 'Complete', from: ['in_progress'], to: 'closed',
+    roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary',
+    writes: [...ANSWER_FIELDS, 'closure'], requiredWrites: ['closure'], record: 'closure', createsActions: true,
+    onlyKinds: ['quick'],
+  },
+  send_back: {
+    id: 'send_back', label: 'Send back to the conductor', from: ['submitted'], to: 'in_progress',
+    roles: REVIEWERS, rolesByKind: CLOSERS, actor: 'reviewer', reason: true, tone: 'warning', writes: [],
+    onlyKinds: ['inspection', 'audit'],
+  },
+  close: {
+    id: 'close', label: 'Close', from: ['submitted'], to: 'closed',
+    roles: REVIEWERS, rolesByKind: CLOSERS, actor: 'reviewer', reason: false, tone: 'primary',
+    writes: ['closure'], requiredWrites: ['closure'], record: 'closure',
+    onlyKinds: ['inspection', 'audit'],
+  },
+  cancel: {
+    id: 'cancel', label: 'Cancel', from: ['scheduled', 'in_progress', 'submitted'], to: 'cancelled',
+    roles: REVIEWERS, actor: 'any', reason: true, tone: 'danger', writes: [],
+  },
+  reopen: {
+    id: 'reopen', label: 'Reopen', from: ['closed'], to: 'in_progress',
+    roles: APPROVERS, actor: 'any', reason: true, tone: 'warning', writes: [],
+    exceptKinds: ['quick'],
+  },
+  add_note: {
+    id: 'add_note', label: 'Add a note', from: ['scheduled', 'in_progress', 'submitted', 'closed'], to: 'SAME',
+    roles: STAFF, actor: 'any', reason: true, tone: 'neutral', writes: [],
+  },
+};
+
+export const targetStage = (def: StepDef, from: Stage): Stage => (def.to === 'SAME' ? from : def.to);
+
+/** Is this step available for this kind at all? */
+export const stepAppliesToKind = (def: StepDef, kind: Kind): boolean =>
+  (!def.onlyKinds || def.onlyKinds.includes(kind)) && !(def.exceptKinds && def.exceptKinds.includes(kind));
+
+/** The roles that may do this step for this kind. */
+export const rolesFor = (def: StepDef, kind: Kind): readonly Role[] => def.rolesByKind?.[kind] ?? def.roles;
+
+// ─── Gates: what must be true before a step ───────────────────────────────
+
+export const GATES: Record<GateId, string> = {
+  template: 'The checklist has at least one item',
+  conductor: 'A conductor is assigned',
+  answered: 'Every item is answered',
+  findings: 'Every failed or partial item has a finding',
+  findings_complete: 'Every finding has a description, a risk, an owner and a due date',
+};
+
+/** The gates of each step. Every gate is a hard requirement: nobody can pass one by writing a justification. */
+export const STEP_GATES: Partial<Record<StepId, readonly GateId[]>> = {
+  start: ['template', 'conductor'],
+  submit: ['answered', 'findings', 'findings_complete'],
+  complete: ['answered', 'findings', 'findings_complete'],
+};
+
+// ─── Answers, findings and the score ──────────────────────────────────────
+
+export const ANSWERS = ['pass', 'fail', 'partial', 'na'] as const;
+export type AnswerValue = (typeof ANSWERS)[number];
+export const ANSWER_LABEL: Record<AnswerValue, string> = { pass: 'Pass', fail: 'Fail', partial: 'Partial', na: 'Not applicable' };
+
+/** What an answer is worth in the score. Not applicable is left out of the score altogether. */
+export const SCORE_WEIGHT: Record<'pass' | 'partial' | 'fail', number> = { pass: 1, partial: 0.5, fail: 0 };
+export const SCORE_DECIMALS = 1;
+
+/** Answers that need a finding, and so a corrective action with an owner and a due date. */
+export const FINDING_ANSWERS: readonly AnswerValue[] = ['fail', 'partial'];
+
+export const RISKS = ['Low', 'Medium', 'High', 'Critical'] as const;
+export type Risk = (typeof RISKS)[number];
+export const MIN_FINDING_CHARS = 5;
+
+export const MAX = { title: 200, note: 1000, text: 2000, id: 128, items: 200, findings: 100, evidence: 20, url: 2000 } as const;
+
+// ─── Numbers ──────────────────────────────────────────────────────────────
+
+/** INS-2026-0001, AUD-2026-0001, CHK-2026-0001: one counter per kind, organisation and year. */
+export const NUMBER_PREFIX: Record<Kind, string> = { inspection: 'INS', audit: 'AUD', quick: 'CHK' };
+export const COUNTER_KIND: Record<Kind, 'ins' | 'aud' | 'chk'> = { inspection: 'ins', audit: 'aud', quick: 'chk' };
+
+export const counterDocId = (kind: Kind, orgId: string, year: number): string => `${COUNTER_KIND[kind]}_${orgId}_${year}`;
+export const formatNumber = (kind: Kind, year: number, n: number): string =>
+  `${NUMBER_PREFIX[kind]}-${year}-${String(n).padStart(4, '0')}`;
+export function parseNumber(s: string): { kind: Kind; year: number; n: number } | null {
+  const m = /^(INS|AUD|CHK)-(\d{4})-(\d{4,})$/.exec(String(s || '').trim().toUpperCase());
+  if (!m) return null;
+  const kind = KINDS.find(k => NUMBER_PREFIX[k] === m[1]) as Kind;
+  return { kind, year: Number(m[2]), n: Number(m[3]) };
+}

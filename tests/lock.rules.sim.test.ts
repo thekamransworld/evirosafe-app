@@ -1,8 +1,8 @@
-// The interim role lock on inspections, audits, checklist templates, checklist runs and the activity log, run
+// The interim role lock on inspections, audits, checklist templates, checklist runs, man-hours and the activity log, run
 // through the in-repo Firestore rules interpreter against the REAL text of firestore.rules (not a copy):
 // reading is proved unchanged; writing is proved to need a role (every role x collection x create / change /
 // delete against the role lists); the writes the screens really make still go through; forged writes are refused.
-// These five collections have hand-written rules, not generated ones. Phase 2 replaces them, and this file with them.
+// These six collections have hand-written rules, not generated ones. Phase 2 replaces the inspection, audit and checklist ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,10 +12,10 @@ import { rules } from './helpers/ptwFixtures';
 import { STAFF, REVIEWERS, APPROVERS } from '../src/lib/shared/roles';
 
 const REAL = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
-const COLLS = ['inspections', 'audits', 'checklist_templates', 'checklist_runs', 'audit_logs'] as const;
+const COLLS = ['inspections', 'audits', 'checklist_templates', 'checklist_runs', 'man_hours_entries', 'audit_logs'] as const;
 type Coll = (typeof COLLS)[number];
 /** The ones whose documents carry a project_id (audits, templates and log entries do not). */
-const PROJECT_SCOPED: readonly Coll[] = ['inspections', 'checklist_runs'];
+const PROJECT_SCOPED: readonly Coll[] = ['inspections', 'checklist_runs', 'man_hours_entries'];
 
 // ─── reading the real text ─────────────────────────────────────────────────
 
@@ -119,7 +119,7 @@ function must(w: World, uid: string, op: Op, what: string) {
 
 // ─── the text ──────────────────────────────────────────────────────────────
 
-test('firestore.rules: one hand-written block for each of the five collections, and the helpers are the ones these tests copy', () => {
+test('firestore.rules: one hand-written block for each of the six collections, and the helpers are the ones these tests copy', () => {
   const ranges = generatedRanges(REAL);
   for (const coll of COLLS) {
     const found = blocksOf(REAL, coll);
@@ -138,7 +138,7 @@ test('firestore.rules: one hand-written block for each of the five collections, 
 // ─── reading is exactly as it was ──────────────────────────────────────────
 
 const OLD_READ: Record<Coll, string> = {
-  inspections: 'isAccessible(resource.data)', checklist_runs: 'isAccessible(resource.data)',
+  inspections: 'isAccessible(resource.data)', checklist_runs: 'isAccessible(resource.data)', man_hours_entries: 'isAccessible(resource.data)',
   audits: 'isOrgScoped(resource.data)', checklist_templates: 'isOrgScoped(resource.data)', audit_logs: 'isOrgScoped(resource.data)',
 };
 
@@ -164,6 +164,7 @@ const ALLOWED: Record<Coll, { create: readonly string[]; change: readonly string
   audits:              { create: REVIEWERS,  change: REVIEWERS, remove: APPROVERS },
   checklist_templates: { create: REVIEWERS,  change: REVIEWERS, remove: APPROVERS },
   checklist_runs:      { create: STAFF,      change: [],        remove: APPROVERS },
+  man_hours_entries:   { create: REVIEWERS,  change: REVIEWERS, remove: APPROVERS },
   audit_logs:          { create: LOG_WRITERS, change: [],       remove: [] },
 };
 
@@ -190,7 +191,7 @@ test('who may write: every role x every collection x create / change / delete eq
 test('in plain words, independent of the role lists', () => {
   const w = newWorld();
   for (const coll of COLLS) withDoc(w, coll);
-  const records = ['inspections', 'audits', 'checklist_templates', 'checklist_runs'] as const;
+  const records = ['inspections', 'audits', 'checklist_templates', 'checklist_runs', 'man_hours_entries'] as const;
 
   // A read-only client viewer, and a role the organisation made up, write no record at all.
   for (const who of ['CLIENT_VIEWER', 'SAFETY_COORDINATOR']) for (const coll of records) {
@@ -198,9 +199,9 @@ test('in plain words, independent of the role lists', () => {
     assert.equal(accepts(w, uidOf(who), change(coll, home(coll, { status: 'x' }))), false, `${who} changing in ${coll}`);
     assert.equal(accepts(w, uidOf(who), remove(coll)), false, `${who} deleting in ${coll}`);
   }
-  // A worker runs a checklist but does not conduct an inspection, write an audit or edit a template.
+  // A worker runs a checklist but does not conduct an inspection, write an audit, edit a template or log hours.
   assert.equal(accepts(w, uidOf('WORKER'), create('checklist_runs')), true, 'a worker runs a checklist');
-  for (const coll of ['inspections', 'audits', 'checklist_templates'] as const) assert.equal(accepts(w, uidOf('WORKER'), create(coll)), false, `a worker creating in ${coll}`);
+  for (const coll of ['inspections', 'audits', 'checklist_templates', 'man_hours_entries'] as const) assert.equal(accepts(w, uidOf('WORKER'), create(coll)), false, `a worker creating in ${coll}`);
   // A supervisor and an inspector conduct and change inspections; neither deletes one.
   for (const who of ['SUPERVISOR', 'INSPECTOR']) {
     assert.equal(accepts(w, uidOf(who), create('inspections')), true, `${who} creates an inspection`);
@@ -232,7 +233,7 @@ test('scope: another organisation cannot write here, and an update cannot move a
     assert.equal(accepts(w, 'uid-otherOrg', create(coll, home(coll, { org_id: 'org2' }))), true, `${coll}: the same person in their own organisation`);
   }
   // A change may not re-tag the document with another organisation, not even by an organisation administrator.
-  for (const coll of ['inspections', 'audits', 'checklist_templates'] as const) {
+  for (const coll of ['inspections', 'audits', 'checklist_templates', 'man_hours_entries'] as const) {
     const w = withDoc(newWorld(), coll);
     assert.equal(accepts(w, uidOf('ORG_ADMIN'), change(coll, home(coll, { status: 'x' }))), true, `${coll}: control`);
     assert.equal(accepts(w, uidOf('ORG_ADMIN'), change(coll, home(coll, { org_id: 'org2' }))), false, `${coll}: moving to another organisation`);
@@ -242,11 +243,13 @@ test('scope: another organisation cannot write here, and an update cannot move a
   const other = withDoc(newWorld(), 'inspections', home('inspections', { org_id: 'org2' }));
   other.pointer('uid-admin2', { docId: 'u-admin2', org_id: 'org1', role: 'ADMIN', project_ids: [] });
   assert.equal(accepts(other, 'uid-admin2', change('inspections', home('inspections', { org_id: 'org2', status: 'x' }))), true, 'platform administrator, other organisation');
-  // A change may not move an inspection to a project the writer is not on; an organisation administrator is not tied to projects.
-  const w = withDoc(newWorld(), 'inspections');
-  const moved = home('inspections', { project_id: 'proj2' });
-  assert.equal(accepts(w, uidOf('SUPERVISOR'), change('inspections', moved)), false, 'supervisor moving an inspection to another project');
-  assert.equal(accepts(w, uidOf('ORG_ADMIN'), change('inspections', moved)), true, 'organisation administrator moving an inspection to another project');
+  // A change may not move a document to a project the writer is not on; an organisation administrator is not tied to projects.
+  for (const coll of ['inspections', 'man_hours_entries'] as const) {
+    const w = withDoc(newWorld(), coll);
+    const moved = home(coll, { project_id: 'proj2' });
+    assert.equal(accepts(w, uidOf('SUPERVISOR'), change(coll, moved)), false, `${coll}: a supervisor moving a document to another project`);
+    assert.equal(accepts(w, uidOf('ORG_ADMIN'), change(coll, moved)), true, `${coll}: an organisation administrator moving a document to another project`);
+  }
   // A supervisor of another project can neither add to this project nor change its inspections or runs.
   for (const coll of PROJECT_SCOPED) {
     const w2 = withDoc(newWorld(), coll);
@@ -281,6 +284,11 @@ test('the writes the screens make today still go through, for the people who mak
   must(w, uidOf('HSE_OFFICER'), { kind: 'set', path: '/audits/aud-1', data: audit }, 'create an audit');
   must(w, uidOf('HSE_OFFICER'), { kind: 'update', path: '/audits/aud-1', data: { ...audit, status: 'Completed' } }, 'complete an audit');
   must(w, uidOf('INSPECTOR'), { kind: 'set', path: '/checklist_templates/cl_new', data: { id: 'cl_new', org_id: 'org1', title: 'x', items: [] } }, 'create a template');
+  // Man-hours: a supervisor logs a day and then logs the same day again (the same document, overwritten); a worker cannot.
+  const hours = { id: 'proj_2026-12-05', org_id: 'org1', project_id: 'proj', log_date: '2026-12-05', hours: 640 };
+  must(w, uidOf('SUPERVISOR'), { kind: 'set', path: '/man_hours_entries/proj_2026-12-05', data: hours }, 'log the hours of a day');
+  must(w, uidOf('SUPERVISOR'), { kind: 'update', path: '/man_hours_entries/proj_2026-12-05', data: { ...hours, hours: 655 } }, 'log the same day again');
+  assert.equal(accepts(w, uidOf('WORKER'), { kind: 'set', path: '/man_hours_entries/proj_2026-12-06', data: { ...hours, id: 'proj_2026-12-06', log_date: '2026-12-06' } }), false, 'a worker logging hours');
   // The activity log: every member of the organisation adds entries as they work.
   for (const role of ['WORKER', 'SUPERVISOR', 'CLIENT_VIEWER', 'ORG_ADMIN']) {
     must(w, uidOf(role), { kind: 'set', path: `/audit_logs/log-${role}`, data: { org_id: 'org1', user_id: `u-${role}`, action: 'view' } }, `${role} writes a log entry`);

@@ -1,5 +1,5 @@
 // Regenerates the generated documentation from the models and the generated rules:
-//   docs/ACTIONS_SYSTEM.md     docs/INCIDENTS_SYSTEM.md     docs/KPI_SYSTEM.md
+//   docs/ACTIONS_SYSTEM.md     docs/INCIDENTS_SYSTEM.md     docs/INSPECTIONS_SYSTEM.md     docs/KPI_SYSTEM.md
 //   npm run gen:docs      rewrite the files
 //   npm run check:docs    fail (exit 1) if any is out of date
 import { buildSync } from 'esbuild';
@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildActionsDoc } from './actions-docs-lib.mjs';
 import { buildIncidentsDoc } from './incidents-docs-lib.mjs';
+import { buildInspectionsDoc } from './inspections-docs-lib.mjs';
 import { buildKpiDoc } from './kpi-docs-lib.mjs';
 import { extractBlock } from './rules-lib.mjs';
 
@@ -18,6 +19,7 @@ mkdirSync(cacheDir, { recursive: true });
 const TARGETS = [
   { file: 'docs/ACTIONS_SYSTEM.md', model: 'src/lib/actions/model.ts', cache: 'actions-docs-model.mjs', block: 'ACTIONS', build: buildActionsDoc },
   { file: 'docs/INCIDENTS_SYSTEM.md', model: 'src/lib/incidents/model.ts', cache: 'incidents-docs-model.mjs', block: 'INCIDENTS', build: buildIncidentsDoc },
+  { file: 'docs/INSPECTIONS_SYSTEM.md', model: 'src/lib/inspections/model.ts', cache: 'inspections-docs-model.mjs', block: null, build: buildInspectionsDoc },
   { file: 'docs/KPI_SYSTEM.md', model: 'src/lib/kpiCalculations.ts', cache: 'kpi-docs-model.mjs', block: null, build: buildKpiDoc },
 ];
 
