@@ -7,6 +7,9 @@ import {
   SCORE_DECIMALS, SCORE_WEIGHT, STAGES, STEPS, STEP_GATES, TO_DO_STAGES, GATES, kindOf, rolesFor, stepAppliesToKind,
   type GateId, type Kind, type Stage, type StepDef, type StepId, type Tone,
 } from './model';
+import {
+  ANSWERABLE_STAGES, CONDUCTORS, CONTENT_KEYS, CREATE_STAGES, KINDS, KIND_LABEL, STAGE_LABEL, article, articleCap, targetStage, type RecordName,
+} from './model';
 
 export interface ActorLike { id: string; name: string; role: string }
 
@@ -41,8 +44,14 @@ export interface InspectionDoc {
   findings?: Finding[];
   /** YYYY-MM-DD: the day it is due. */
   due_date?: string;
-  submission?: { by: string; at?: unknown };
+  submission?: { by: string; at?: unknown; note?: string };
   closure?: { by: string; at?: unknown; note?: string };
+  org_id?: string;
+  project_id?: string;
+  title?: string;
+  inspection_year?: number;
+  score?: Record<string, unknown>;
+  history?: LogEntry[];
 }
 
 export const normalizeStage = (s: unknown): Stage | null =>
@@ -254,4 +263,312 @@ export function availableSteps(doc: InspectionDoc, actor: ActorLike): StepOption
     });
   }
   return out;
+}
+
+// ─── One step: the decision, and the exact fields it changes ──────────────
+
+export interface LogEntry {
+  action: string;
+  from: Stage;
+  stage: Stage;
+  user_id: string;
+  user_name: string;
+  role: string;
+  /** ISO time the step was decided on (the server's own time is in stage_times and last_transition_at). */
+  timestamp: string;
+  note?: string;
+  override?: boolean;
+  justification?: string;
+  changes?: Record<string, { from: unknown; to: unknown }>;
+}
+
+export interface PersonLike { role: string; org_id?: string; status?: string }
+/** What the caller knows that the record does not: who the people are (their roles), to check a new conductor. */
+export interface Context { people?: Record<string, PersonLike> }
+export interface StepFields { conductor_id?: string }
+
+export interface TransitionInput {
+  doc: InspectionDoc;
+  step: StepId;
+  actor: ActorLike;
+  now: number;
+  note?: string;
+  justification?: string;
+  fields?: StepFields;
+  context?: Context;
+}
+
+export type TransitionResult =
+  | {
+      ok: true;
+      from: Stage;
+      to: Stage;
+      /** Plain field changes (conductor_id, score). */
+      patch: Record<string, unknown>;
+      /** The signed record this step stamps; the write plan adds server time. */
+      record?: { field: RecordName; value: Record<string, unknown> };
+      log: LogEntry;
+      override: boolean;
+      /** The findings that must become actions in this same write (submit and complete only). */
+      actions: Finding[];
+    }
+  | { ok: false; reason: string };
+
+const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
+const iso = (ms: number) => new Date(ms).toISOString();
+
+export function prepareTransition(input: TransitionInput): TransitionResult {
+  const { doc, step, actor, now } = input;
+  const def = STEPS[step];
+  if (!def) return fail(`Unknown step "${step}".`);
+  if (!doc.number) return fail(LEGACY_MESSAGE);
+
+  const from = normalizeStage(doc.status);
+  if (!from) return fail(`This record has an unrecognised status ("${doc.status}") and cannot be progressed.`);
+  const kind = kindOf(doc);
+  if (!stepAppliesToKind(def, kind)) return fail(`"${def.label}" does not apply to ${article(KIND_LABEL[kind])} ${KIND_LABEL[kind].toLowerCase()}.`);
+  if (!def.from.includes(from)) return fail(`"${def.label}" is not available while it is ${STAGE_LABEL[from].toLowerCase()}.`);
+
+  const note = String(input.note ?? '').trim();
+  const justification = String(input.justification ?? '').trim();
+
+  const who = checkActor(def, doc, actor, justification) as { ok: boolean; override?: boolean; reason?: string };
+  if (!who.ok) return fail(who.reason as string);
+
+  for (const g of gatesFor(step, doc)) if (!g.ok) return fail(g.reason ?? g.label);
+
+  const minNote = def.minNote ?? MIN_REASON_CHARS;
+  if (def.reason && note.length < minNote) return fail(`A written note is required (at least ${minNote} characters).`);
+  if (note.length > MAX.note) return fail(`The note is too long (at most ${MAX.note} characters).`);
+
+  const f = input.fields ?? {};
+  const to = targetStage(def, from);
+  const patch: Record<string, unknown> = {};
+  let changes: LogEntry['changes'];
+  let record: { field: RecordName; value: Record<string, unknown> } | undefined;
+  let actions: Finding[] = [];
+
+  if (step === 'reassign') {
+    const next = String(f.conductor_id ?? '').trim();
+    if (!next) return fail('Choose the new conductor.');
+    if (next.length > MAX.id) return fail('The conductor is not valid.');
+    if (next === doc.conductor_id) return fail('That person is already the conductor.');
+    const people = input.context?.people;
+    if (people) {
+      const p = people[next];
+      if (!p) return fail('That person is not in this organisation.');
+      if (p.status && p.status !== 'active') return fail('That person is not active.');
+      if (!has(CONDUCTORS[kind], p.role)) return fail(`That person's role cannot conduct ${article(KIND_LABEL[kind])} ${KIND_LABEL[kind].toLowerCase()}.`);
+    }
+    patch.conductor_id = next;
+    changes = { conductor_id: { from: doc.conductor_id ?? '', to: next } };
+  } else if (step === 'submit' || step === 'complete') {
+    patch.score = { ...scoreInspection(doc.items ?? [], doc.answers) };
+    actions = findingsNeedingActions(doc);
+    record = { field: step === 'submit' ? 'submission' : 'closure', value: { by: actor.id, ...(note ? { note } : {}) } };
+  } else if (step === 'close') {
+    record = { field: 'closure', value: { by: actor.id, ...(note ? { note } : {}) } };
+  }
+
+  const override = !!who.override;
+  const log: LogEntry = {
+    action: step, from, stage: to,
+    user_id: actor.id, user_name: actor.name || actor.id, role: actor.role, timestamp: iso(now),
+    ...(note ? { note } : {}),
+    ...(override ? { override: true, justification } : {}),
+    ...(changes ? { changes } : {}),
+  };
+  return { ok: true, from, to, patch, ...(record ? { record } : {}), log, override, actions };
+}
+
+// ─── A new record ─────────────────────────────────────────────────────────
+
+export type ValidatedNew = { ok: true; value: Record<string, unknown> } | { ok: false; problems: string[] };
+
+export const canCreate = (kind: Kind, actor: ActorLike): boolean => has(CONDUCTORS[kind], actor.role);
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Characters that would break a dotted field path (answers.<id>) or a document path. */
+const BAD_ID = /[./\[\]~*`]/;
+
+/**
+ * Keeps only the fields a person chooses and checks them. `stage` is the stage it will be created in. The same limits
+ * will be in the database rules.
+ */
+export function validateNewInspection(raw: Record<string, any>, stage: Stage, actor: ActorLike, context?: Context): ValidatedNew {
+  const problems: string[] = [];
+  const value: Record<string, unknown> = {};
+  for (const k of CONTENT_KEYS) if (raw[k] !== undefined && raw[k] !== null) value[k] = raw[k];
+
+  const kind = str(value.kind);
+  const kindOk = (KINDS as readonly string[]).includes(kind);
+  if (!kindOk) problems.push('Choose what kind of record this is.');
+  else {
+    const label = KIND_LABEL[kind as Kind].toLowerCase();
+    if (!canCreate(kind as Kind, actor)) problems.push(`Your role (${actor.role || 'unknown'}) cannot create ${article(label)} ${label}.`);
+    if (!(CREATE_STAGES[kind as Kind] as readonly string[]).includes(stage)) problems.push(`${articleCap(label)} ${label} cannot be created as ${stage.replace('_', ' ')}.`);
+  }
+  value.kind = kind;
+
+  const title = str(value.title);
+  if (!title) problems.push('Give it a title.');
+  else if (title.length > MAX.title) problems.push(`The title is too long (at most ${MAX.title} characters).`);
+  value.title = title;
+
+  const project = str(value.project_id);
+  if (!project) problems.push('A project must be selected.');
+  else if (project.length > MAX.id) problems.push('The project is not valid.');
+  value.project_id = project;
+
+  if (value.scope !== undefined) {
+    if (typeof value.scope !== 'string' || value.scope.length > MAX.text) problems.push(`The scope is too long (at most ${MAX.text} characters).`);
+    else value.scope = value.scope.trim();
+  }
+  if (value.location !== undefined) {
+    const loc = value.location;
+    if (!isObj(loc) || typeof loc.text !== 'string' || loc.text.length > MAX.title) problems.push('The location is not valid.');
+    else value.location = { text: loc.text.trim() };
+  }
+  if (value.template !== undefined) {
+    const t: any = value.template;
+    const okVersion = t?.version === undefined || (Number.isInteger(t.version) && t.version >= 1);
+    if (!isObj(t) || !str(t.id) || str(t.id).length > MAX.id || typeof t.title !== 'string' || t.title.length > MAX.title || !okVersion) problems.push('The template is not valid.');
+    else value.template = { id: str(t.id), title: t.title.trim(), ...(t.version !== undefined ? { version: t.version } : {}) };
+  }
+
+  const items = value.items;
+  if (!Array.isArray(items) || items.length < 1) problems.push('The checklist needs at least one item.');
+  else if (items.length > MAX.items) problems.push(`Too many checklist items (at most ${MAX.items}).`);
+  else {
+    const seen = new Set<string>();
+    const clean: TemplateItem[] = [];
+    items.forEach((it: any, i: number) => {
+      const id = str(it?.id);
+      const text = str(it?.text);
+      if (!id || id.length > MAX.id || BAD_ID.test(id)) problems.push(`Item ${i + 1} has no valid id.`);
+      else if (seen.has(id)) problems.push(`Two items share the id "${id}".`);
+      else seen.add(id);
+      if (!text) problems.push(`Item ${i + 1} has no text.`);
+      else if (text.length > MAX.text) problems.push(`Item ${i + 1} is too long (at most ${MAX.text} characters).`);
+      const one: TemplateItem = { id, text };
+      for (const k of ['section', 'ref'] as const) {
+        if (it?.[k] === undefined) continue;
+        if (typeof it[k] !== 'string' || it[k].length > MAX.title) problems.push(`Item ${i + 1}: "${k}" is not valid.`);
+        else if (it[k].trim()) one[k] = it[k].trim();
+      }
+      clean.push(one);
+    });
+    value.items = clean;
+  }
+
+  if (value.due_date !== undefined && !isIsoDate(value.due_date)) problems.push('The due date must be a real date.');
+  else if (kindOk && kind !== 'quick' && value.due_date === undefined) problems.push('Choose the day it is due.');
+
+  const conductor = str(value.conductor_id);
+  if (kindOk && kind === 'quick') {
+    if (conductor && conductor !== actor.id) problems.push('A quick check is conducted by whoever makes it.');
+  } else if (stage === 'scheduled') {
+    if (!conductor) problems.push('Choose who will conduct it.');
+    else if (conductor.length > MAX.id) problems.push('The conductor is not valid.');
+    else if (context?.people) {
+      const p = context.people[conductor];
+      if (!p) problems.push('The conductor is not in this organisation.');
+      else if (p.status && p.status !== 'active') problems.push('The conductor is not active.');
+      else if (kindOk && !has(CONDUCTORS[kind as Kind], p.role)) problems.push(`The conductor's role cannot conduct ${article(KIND_LABEL[kind as Kind])} ${KIND_LABEL[kind as Kind].toLowerCase()}.`);
+    }
+  } else if (stage === 'in_progress') {
+    if (conductor && conductor !== actor.id) problems.push('Whoever starts it now must be its conductor.');
+  }
+  if (conductor) value.conductor_id = conductor;
+  else delete value.conductor_id;
+
+  if (problems.length) return { ok: false, problems };
+  return { ok: true, value };
+}
+
+// ─── Saving answers and findings while in progress ────────────────────────
+
+export interface SaveNext { answers?: Record<string, AnswerRec>; findings?: Finding[] }
+export type ValidatedSave =
+  | { ok: true; answers?: Record<string, AnswerRec>; findings?: Finding[] }
+  | { ok: false; reason: string };
+
+/**
+ * The conductor records answers and findings while the record is in progress. A finding that already has an action is
+ * locked: change the action, not the finding. Findings may be unfinished here; the gates check them at submission.
+ */
+export function validateSave(doc: InspectionDoc, actor: ActorLike, next: SaveNext): ValidatedSave {
+  if (!doc.number) return fail(LEGACY_MESSAGE);
+  const stage = normalizeStage(doc.status);
+  if (!stage || !(ANSWERABLE_STAGES as readonly string[]).includes(stage)) return fail('Answers can be saved only while it is in progress.');
+  const kind = kindOf(doc);
+  if (!has(CONDUCTORS[kind], actor.role) || !doc.conductor_id || actor.id !== doc.conductor_id) return fail('Only the conductor can record answers.');
+  if (next.answers === undefined && next.findings === undefined) return fail('There is nothing to save.');
+
+  const ids = new Set((doc.items ?? []).map(i => i.id));
+  const out: { ok: true; answers?: Record<string, AnswerRec>; findings?: Finding[] } = { ok: true };
+
+  if (next.answers !== undefined) {
+    if (!isObj(next.answers)) return fail('The answers are not valid.');
+    const answers: Record<string, AnswerRec> = {};
+    for (const [id, a] of Object.entries(next.answers)) {
+      if (!ids.has(id)) return fail('An answer refers to an item that is not in this checklist.');
+      if (!isObj(a) || Object.keys(a).some(k => k !== 'value' && k !== 'note')) return fail('An answer is not valid.');
+      if (!(ANSWERS as readonly string[]).includes(String(a.value))) return fail('An answer must be pass, fail, partial or not applicable.');
+      if (a.note !== undefined && (typeof a.note !== 'string' || a.note.length > MAX.note)) return fail(`A note on an answer is too long (at most ${MAX.note} characters).`);
+      answers[id] = { value: a.value, ...(a.note ? { note: a.note.trim() } : {}) };
+    }
+    out.answers = answers;
+  }
+
+  if (next.findings !== undefined) {
+    if (!Array.isArray(next.findings) || next.findings.length > MAX.findings) return fail(`The findings are not valid (at most ${MAX.findings}).`);
+    const before = new Map((doc.findings ?? []).map(f => [f.id, f]));
+    const seen = new Set<string>();
+    const findings: Finding[] = [];
+    for (const f of next.findings) {
+      if (!isObj(f)) return fail('A finding is not valid.');
+      const id = str(f.id);
+      if (!id || id.length > MAX.id) return fail('A finding has no valid id.');
+      if (seen.has(id)) return fail('Two findings share an id.');
+      seen.add(id);
+      if (f.item_id !== undefined && (typeof f.item_id !== 'string' || !ids.has(f.item_id))) return fail('A finding refers to an item that is not in this checklist.');
+      for (const [k, max] of [['description', MAX.text], ['risk', 20], ['owner_id', MAX.id], ['due_date', 10]] as const) {
+        if (f[k] !== undefined && (typeof f[k] !== 'string' || f[k].length > max)) return fail(`A finding's ${k.replace(/_/g, ' ')} is not valid.`);
+      }
+      const ev = f.evidence ?? [];
+      if (!Array.isArray(ev) || ev.length > MAX.evidence) return fail(`A finding has too many pieces of evidence (at most ${MAX.evidence}).`);
+      const evidence: EvidenceRef[] = [];
+      for (const e of ev) {
+        if (!isObj(e) || typeof e.url !== 'string' || !e.url.startsWith('https://') || e.url.length > MAX.url) return fail('Evidence must be an https link.');
+        if (e.name !== undefined && (typeof e.name !== 'string' || e.name.length > MAX.title)) return fail('An evidence name is too long.');
+        evidence.push({ url: e.url, ...(e.name ? { name: e.name } : {}) });
+      }
+      const old = before.get(id);
+      const hasLink = f.action_id !== undefined || f.action_ref !== undefined;
+      const one: Finding = {
+        id, ...(f.item_id !== undefined ? { item_id: f.item_id } : {}),
+        description: String(f.description ?? ''), risk: String(f.risk ?? ''), owner_id: String(f.owner_id ?? ''), due_date: String(f.due_date ?? ''),
+        ...(evidence.length ? { evidence } : {}),
+        ...(old?.action_id ? { action_id: old.action_id } : {}), ...(old?.action_ref ? { action_ref: old.action_ref } : {}),
+      };
+      if (hasLink && (f.action_id !== old?.action_id || f.action_ref !== old?.action_ref)) return fail('The link between a finding and its action cannot be set here.');
+      if (old?.action_id && JSON.stringify({ ...one }) !== JSON.stringify({ ...normalizeFinding(old) })) return fail('A finding that already has an action cannot be changed here: change the action.');
+      findings.push(one);
+    }
+    for (const old of before.values()) if (old.action_id && !seen.has(old.id)) return fail('A finding that already has an action cannot be removed: change the action.');
+    out.findings = findings;
+  }
+  return out;
+}
+
+/** A stored finding as validateSave writes it (key order and defaults), to compare a locked finding with what came back. */
+function normalizeFinding(f: Finding): Finding {
+  return {
+    id: f.id, ...(f.item_id !== undefined ? { item_id: f.item_id } : {}),
+    description: String(f.description ?? ''), risk: String(f.risk ?? ''), owner_id: String(f.owner_id ?? ''), due_date: String(f.due_date ?? ''),
+    ...(f.evidence && f.evidence.length ? { evidence: f.evidence.map(e => ({ url: e.url, ...(e.name ? { name: e.name } : {}) })) } : {}),
+    ...(f.action_id ? { action_id: f.action_id } : {}), ...(f.action_ref ? { action_ref: f.action_ref } : {}),
+  };
 }

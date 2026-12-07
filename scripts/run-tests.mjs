@@ -41,7 +41,7 @@ SUITES.incidents = [
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test'];
-SUITES.inspections = ['inspections.lib.test'];
+SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test'];
 SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }

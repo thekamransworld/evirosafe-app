@@ -6,8 +6,8 @@
 // screens read it to draw buttons, the engine reads it to check a step, and the rules generator (a later delivery)
 // reads it to produce the Firestore rules.
 //
-// THIS IS THE DECISION LAYER ONLY. Nothing in the app reads it yet; docs/INSPECTIONS_SYSTEM.md lists what is not
-// built (the database rules, the write plans, the service, the screens, the move of old records).
+// THIS IS THE DECISION LAYER AND THE WRITE PLANS. Nothing in the app reads it yet; docs/INSPECTIONS_SYSTEM.md lists
+// what is not built (the database rules, the service, the screens, the move of old records).
 //
 // Keep this file free of imports from the app: it must load in plain Node (esbuild).
 
@@ -122,7 +122,8 @@ export interface StepDef {
   createsActions?: boolean;
 }
 
-const ANSWER_FIELDS = ['answers', 'findings', 'closing_notes', 'score'] as const;
+/** What submitting or completing writes besides its record: the score, and the findings (to link each to its action). */
+const SUBMIT_FIELDS = ['score', 'findings'] as const;
 
 export const STEPS: Record<StepId, StepDef> = {
   start: {
@@ -138,13 +139,13 @@ export const STEPS: Record<StepId, StepDef> = {
   submit: {
     id: 'submit', label: 'Submit for review', from: ['in_progress'], to: 'submitted',
     roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary',
-    writes: [...ANSWER_FIELDS, 'submission'], requiredWrites: ['submission'], record: 'submission', createsActions: true,
+    writes: [...SUBMIT_FIELDS, 'submission'], requiredWrites: ['submission'], record: 'submission', createsActions: true,
     onlyKinds: ['inspection', 'audit'],
   },
   complete: {
     id: 'complete', label: 'Complete', from: ['in_progress'], to: 'closed',
     roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary',
-    writes: [...ANSWER_FIELDS, 'closure'], requiredWrites: ['closure'], record: 'closure', createsActions: true,
+    writes: [...SUBMIT_FIELDS, 'closure'], requiredWrites: ['closure'], record: 'closure', createsActions: true,
     onlyKinds: ['quick'],
   },
   send_back: {
@@ -233,3 +234,58 @@ export function parseNumber(s: string): { kind: Kind; year: number; n: number } 
   const kind = KINDS.find(k => NUMBER_PREFIX[k] === m[1]) as Kind;
   return { kind, year: Number(m[2]), n: Number(m[3]) };
 }
+
+// ─── What a new record contains, and what saving may change ───────────────
+
+/** The fields the person making a record chooses. Everything else is set by the system. */
+export const CONTENT_KEYS = ['kind', 'title', 'project_id', 'location', 'template', 'items', 'due_date', 'conductor_id', 'scope'] as const;
+
+/** Every top-level field of a new record (the rules will refuse anything else). */
+export const CREATE_KEYS = [
+  ...CONTENT_KEYS, 'org_id', 'number', 'inspection_year', 'status', 'creator_id', 'answers', 'findings', 'history',
+  'stage_times', 'last_transition_at', 'created_at', 'updated_at',
+] as const;
+
+/**
+ * The fields the conductor changes while the record is in progress, by a plain write (no transaction, no number),
+ * so that recording answers works with no signal. Submitting, reviewing and closing need a connection.
+ */
+export const SAVE_FIELDS = ['answers', 'findings'] as const;
+
+// ─── Findings become actions ──────────────────────────────────────────────
+
+/** The priority of the action made from a finding, by its risk. */
+export const ACTION_PRIORITY: Record<Risk, 'low' | 'medium' | 'high' | 'critical'> = {
+  Low: 'low', Medium: 'medium', High: 'high', Critical: 'critical',
+};
+/** The `source.type` of the actions of each kind (the Actions module has no "quick check": it is an inspection to it). */
+export const ACTION_SOURCE: Record<Kind, 'inspection' | 'audit'> = { inspection: 'inspection', audit: 'audit', quick: 'inspection' };
+export const ACTION_KIND = 'corrective';
+/** Longest title an action takes. */
+export const ACTION_TITLE_MAX = 200;
+
+// ─── Who is told ──────────────────────────────────────────────────────────
+
+export type NotifyStep = StepId | 'create';
+export type Audience = 'conductor' | 'previous_conductor' | 'creator' | 'hse_managers';
+export const AUDIENCE_LABEL: Record<Audience, string> = {
+  conductor: 'the conductor', previous_conductor: 'the previous conductor', creator: 'whoever made it', hse_managers: 'the HSE managers of the project',
+};
+/** Who hears about each step. The person who took the step is never told about their own step. */
+export const NOTIFY: Record<NotifyStep, readonly Audience[]> = {
+  create: ['conductor'],
+  start: ['creator'],
+  reassign: ['conductor', 'previous_conductor'],
+  submit: ['hse_managers'],
+  complete: ['creator'],
+  send_back: ['conductor'],
+  close: ['conductor', 'creator'],
+  cancel: ['conductor', 'creator'],
+  reopen: ['conductor', 'creator'],
+  add_note: ['conductor', 'creator'],
+};
+
+/** "a" or "an" before a word: an inspection, an audit, a quick check. */
+export const article = (word: string): string => (/^[aeiou]/i.test(word) ? 'an' : 'a');
+/** The same at the start of a sentence: An inspection, A quick check. */
+export const articleCap = (word: string): string => (article(word) === 'an' ? 'An' : 'A');

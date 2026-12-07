@@ -492,10 +492,12 @@ test('kinds and stages: defaults and what counts', () => {
 
 // ─── the code stays free of the app, and the documentation is current ──────
 
-test('the model and the engine import nothing from the app', () => {
+test('the model, the engine, the write plans and the notifier import nothing from the app', () => {
   const allowed: Record<string, string[]> = {
     'src/lib/inspections/model.ts': ['../shared/roles'],
     'src/lib/inspections/engine.ts': ['./model'],
+    'src/lib/inspections/writes.ts': ['../actions/writes', '../actions/engine', '../shared/writes', './model', './engine'],
+    'src/lib/inspections/notify.ts': ['./model', '../shared/notifications'],
   };
   for (const [file, ok] of Object.entries(allowed)) {
     const src = readFileSync(resolve(process.cwd(), file), 'utf8');
@@ -504,7 +506,8 @@ test('the model and the engine import nothing from the app', () => {
     let n = 0;
     while ((m = re.exec(src))) { assert.ok(ok.includes(m[1]), `${file} imports ${m[1]}`); n++; }
     assert.ok(n > 0);
-    assert.ok(!/\b(firebase|react|window|document|Date\.now|new Date\(\))\b/.test(src.replace(/\/\/.*$/gm, '')), `${file} touches the browser, Firebase or the clock`);
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    assert.ok(!/\b(firebase|react|window|document|Date\.now|new Date\(\))\b/.test(code), `${file} touches the browser, Firebase or the clock`);
   }
 });
 
