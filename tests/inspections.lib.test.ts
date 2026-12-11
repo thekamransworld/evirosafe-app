@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import * as M from '../src/lib/inspections/model';
 import {
   LEGACY_MESSAGE, availableSteps, checkActor, findingProblems, findingsNeedingActions, gatesFor, isIsoDate, isOverdue,
-  itemsNeedingFindings, normalizeStage, scoreInspection, unansweredItems, type InspectionDoc,
+  itemsNeedingFindings, normalizeStage, prepareTransition, scoreInspection, unansweredItems, type InspectionDoc,
 } from '../src/lib/inspections/engine';
 // @ts-ignore (plain .mjs, no types)
 import { buildInspectionsDoc } from '../scripts/inspections-docs-lib.mjs';
@@ -233,7 +233,7 @@ test('gates: start needs a checklist and a conductor', () => {
 test('gates: submit and complete need every item answered, a finding for each failed or partial one, and complete findings', () => {
   for (const step of ['submit', 'complete'] as const) {
     const ids = (d: InspectionDoc) => gatesFor(step, d).filter(g => !g.ok).map(g => g.id);
-    assert.deepEqual(gatesFor(step, doc()).map(g => g.id), ['answered', 'findings', 'findings_complete'], `${step}: the gates`);
+    assert.deepEqual(gatesFor(step, doc()).map(g => g.id), ['answered', 'findings', 'findings_complete', 'raise_actions'], `${step}: the gates`);
     // a blank checklist: nothing answered
     const blank = gatesFor(step, doc()).find(g => g.id === 'answered');
     assert.equal(blank?.reason, '3 of 3 items are not answered.');
@@ -272,7 +272,34 @@ test('gates: the table of gates names every gate and every gate is evaluated', (
     assert.deepEqual(gatesFor(step as M.StepId, doc()).map(g => g.id), [...(ids as readonly string[])]);
     for (const id of ids as readonly string[]) assert.ok((M.GATES as Record<string, string>)[id], `${id} has a label`);
   }
-  assert.deepEqual(Object.keys(M.GATES).sort(), ['answered', 'conductor', 'findings', 'findings_complete', 'template']);
+  assert.deepEqual(Object.keys(M.GATES).sort(), ['answered', 'conductor', 'findings', 'findings_complete', 'raise_actions', 'template']);
+});
+
+test('gates: a worker cannot complete a quick check that has findings, because only reviewers may raise actions', () => {
+  const quick = (findings: any[], answers: any = allAnswers('pass')) => doc({ kind: 'quick', number: 'CHK-2026-0001', conductor_id: 'w1', answers, findings });
+  const withFinding = quick([finding({ item_id: 'i2' })], { i1: { value: 'pass' }, i2: { value: 'fail' }, i3: { value: 'pass' } });
+  const raise = (d: InspectionDoc, who?: any) => gatesFor('complete', d, who).find(g => g.id === 'raise_actions') as any;
+  assert.equal(raise(withFinding, actor('WORKER', 'w1')).ok, false);
+  assert.match(raise(withFinding, actor('WORKER', 'w1')).reason, /only a supervisor or another reviewer can raise them: ask one to complete it/);
+  assert.equal(raise(withFinding, actor('SUPERVISOR', 'w1')).ok, true, 'a reviewer can');
+  assert.equal(raise(withFinding).ok, true, 'with nobody to judge, the gate has nothing to say');
+  assert.equal(raise(quick([]), actor('WORKER', 'w1')).ok, true, 'nothing to report, nothing to raise');
+  for (const role of ALL_ROLES) assert.equal(raise(withFinding, actor(role)).ok, REVIEWERS_LIST.includes(role), `${role}`);
+  // the step itself and the buttons agree
+  const done = (who: any) => prepareTransition({ doc: withFinding, step: 'complete', actor: who, now: 0 });
+  assert.equal(done(actor('WORKER', 'w1')).ok, false);
+  assert.match((done(actor('WORKER', 'w1')) as any).reason, /ask one to complete it/);
+  const btn = availableSteps(withFinding, actor('WORKER', 'w1')).find(o => o.id === 'complete') as any;
+  assert.equal(btn.enabled, false);
+  assert.match(btn.reason, /raise them/);
+  // a worker's quick check with nothing to report goes through; so does a supervisor's with findings
+  assert.equal(prepareTransition({ doc: quick([]), step: 'complete', actor: actor('WORKER', 'w1'), now: 0 }).ok, true);
+  assert.equal(prepareTransition({ doc: withFinding, step: 'complete', actor: actor('SUPERVISOR', 'w1'), now: 0 }).ok, true);
+  // inspections and audits are conducted by reviewers, who can always raise
+  for (const kind of ['inspection', 'audit']) {
+    const d = doc({ kind, number: 'INS-2026-0001', answers: { i1: { value: 'pass' }, i2: { value: 'fail' }, i3: { value: 'pass' } }, findings: [finding({ item_id: 'i2' })] });
+    assert.equal(prepareTransition({ doc: d, step: 'submit', actor: actor('SUPERVISOR', 'c1'), now: 0 }).ok, true, kind);
+  }
 });
 
 // ─── answers, findings ─────────────────────────────────────────────────────

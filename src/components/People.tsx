@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import type { User } from '../types';
 import { useAppContext } from '../contexts';
 import { AddUserModal } from './AddUserModal';
+import { canGrantRole, canManageUserRecord } from '../lib/identity';
 import { Search, Users, Shield, UserCheck, User as UserIcon, Mail, Phone, Plus, MoreHorizontal, Trash2, X, Eye } from 'lucide-react';
 
 const ROLE_CFG: Record<string, { label: string; color: string; bg: string }> = {
@@ -21,12 +22,13 @@ const ROLE_OPTIONS = ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'SUPERVISOR', 'WORKER
 const UserCard: React.FC<{
   user: User;
   canManage: boolean;
+  roleOptions: string[];
   canImpersonate: boolean;
   isSelf: boolean;
   onChangeRole: (userId: string, role: string) => void;
   onDelete: (userId: string) => void;
   onImpersonate: (userId: string) => void;
-}> = ({ user, canManage, canImpersonate, isSelf, onChangeRole, onDelete, onImpersonate }) => {
+}> = ({ user, canManage, roleOptions, canImpersonate, isSelf, onChangeRole, onDelete, onImpersonate }) => {
   const roleCfg = getRole(user.role);
   const color   = avatarColor(user.name || 'U');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -78,7 +80,7 @@ const UserCard: React.FC<{
               onChange={(e) => { onChangeRole(user.id, e.target.value); setMenuOpen(false); }}
               className="w-full mt-1 text-sm"
             >
-              {ROLE_OPTIONS.map(r => <option key={r} value={r}>{getRole(r).label}</option>)}
+              {roleOptions.map(r => <option key={r} value={r}>{getRole(r).label}</option>)}
             </select>
           </div>
 
@@ -127,6 +129,8 @@ export const People: React.FC = () => {
   const [showAddModal, setShowAddModal] = useState(false);
 
   const canManage = activeUser?.role === 'ADMIN' || activeUser?.role === 'ORG_ADMIN';
+  // Only what the database accepts: the ADMIN role is given, and an ADMIN's record changed, by an ADMIN alone.
+  const roleOptions = ROLE_OPTIONS.filter(r => canGrantRole(activeUser?.role, r));
   // Only a real (not already-impersonated) admin-tier user can start impersonating —
   // matches the guard inside impersonateUser() itself, and matches canManage above
   // (ADMIN and ORG_ADMIN are equally privileged everywhere else in this app).
@@ -206,7 +210,7 @@ export const People: React.FC = () => {
           <UserCard
             key={u.id}
             user={u}
-            canManage={canManage}
+            canManage={canManage && canManageUserRecord(activeUser?.role, u.role)} roleOptions={roleOptions}
             canImpersonate={canImpersonate}
             isSelf={u.id === activeUser?.id}
             onChangeRole={handleChangeRole}

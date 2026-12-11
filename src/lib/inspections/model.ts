@@ -94,7 +94,7 @@ export type Tone = 'primary' | 'neutral' | 'warning' | 'danger';
 /** The signed record a step stamps (who, and the server's time). */
 export type RecordName = 'submission' | 'closure';
 
-export type GateId = 'template' | 'conductor' | 'answered' | 'findings' | 'findings_complete';
+export type GateId = 'template' | 'conductor' | 'answered' | 'findings' | 'findings_complete' | 'raise_actions';
 
 export interface StepDef {
   id: StepId;
@@ -191,13 +191,14 @@ export const GATES: Record<GateId, string> = {
   answered: 'Every item is answered',
   findings: 'Every failed or partial item has a finding',
   findings_complete: 'Every finding has a description, a risk, an owner and a due date',
+  raise_actions: 'The person completing it can raise the actions its findings need',
 };
 
 /** The gates of each step. Every gate is a hard requirement: nobody can pass one by writing a justification. */
 export const STEP_GATES: Partial<Record<StepId, readonly GateId[]>> = {
   start: ['template', 'conductor'],
-  submit: ['answered', 'findings', 'findings_complete'],
-  complete: ['answered', 'findings', 'findings_complete'],
+  submit: ['answered', 'findings', 'findings_complete', 'raise_actions'],
+  complete: ['answered', 'findings', 'findings_complete', 'raise_actions'],
 };
 
 // ─── Answers, findings and the score ──────────────────────────────────────
@@ -261,6 +262,8 @@ export const ACTION_PRIORITY: Record<Risk, 'low' | 'medium' | 'high' | 'critical
 /** The `source.type` of the actions of each kind (the Actions module has no "quick check": it is an inspection to it). */
 export const ACTION_SOURCE: Record<Kind, 'inspection' | 'audit'> = { inspection: 'inspection', audit: 'audit', quick: 'inspection' };
 export const ACTION_KIND = 'corrective';
+/** Who may raise actions: the Actions module lets only these roles create one (a test compares the two lists). */
+export const ACTION_RAISERS: readonly Role[] = REVIEWERS;
 /** Longest title an action takes. */
 export const ACTION_TITLE_MAX = 200;
 
@@ -289,3 +292,34 @@ export const NOTIFY: Record<NotifyStep, readonly Audience[]> = {
 export const article = (word: string): string => (/^[aeiou]/i.test(word) ? 'an' : 'a');
 /** The same at the start of a sentence: An inspection, A quick check. */
 export const articleCap = (word: string): string => (article(word) === 'an' ? 'An' : 'A');
+
+// ─── What the database rules need ─────────────────────────────────────────
+
+/** The yearly counters of the three kinds, in the shape the shared COMMON rules take (kind, prefix, who may touch it). */
+export const COUNTERS = [
+  { kind: 'ins', prefix: 'INS', roles: CONDUCTORS.inspection },
+  { kind: 'aud', prefix: 'AUD', roles: CONDUCTORS.audit },
+  { kind: 'chk', prefix: 'CHK', roles: CONDUCTORS.quick },
+] as const;
+
+/** The keys of one history entry (see LogEntry in engine.ts). */
+export const HISTORY_KEYS = ['action', 'from', 'stage', 'user_id', 'user_name', 'role', 'timestamp', 'note', 'override', 'justification', 'changes'] as const;
+/** What every step may change besides its own fields. */
+export const COMMON_TRANSITION_KEYS = ['status', 'history', 'stage_times', 'last_transition_at', 'updated_at'] as const;
+/** The fields every new record has (due_date is also needed for an inspection or an audit). */
+export const CREATE_REQUIRED = [
+  'kind', 'title', 'project_id', 'items', 'conductor_id', 'org_id', 'number', 'inspection_year', 'status', 'creator_id',
+  'answers', 'findings', 'history', 'stage_times', 'last_transition_at', 'created_at', 'updated_at',
+] as const;
+/** What a score holds. */
+export const SCORE_KEYS = ['items', 'unanswered', 'passed', 'partial', 'failed', 'na', 'scored', 'earned', 'percent'] as const;
+/** The keys of a signed record (by, server time, and the note when there is one). */
+export const RECORD_KEYS = ['by', 'at', 'note'] as const;
+/** Fields a step writes that need their own check. */
+export const FIELD_SPECS = { conductor_id: { kind: 'id' } } as const;
+export const OPTIONAL_TEXT = ['scope'] as const;
+export const OPTIONAL_MAPS = ['location', 'template'] as const;
+/** A day, as written YYYY-MM-DD (the rules check the shape; the engine checks it is a real day). */
+export const ISO_DATE_PATTERN = '[0-9]{4}-[0-9]{2}-[0-9]{2}';
+/** Numbered records are never deleted: they are cancelled, with a reason. An old record (no number) may be deleted by these. */
+export const LEGACY_DELETE_ROLES: readonly Role[] = OVERRIDERS;

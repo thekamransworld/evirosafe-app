@@ -3,7 +3,7 @@
 // everything a test or a screen needs is passed in. The table it follows is model.ts.
 
 import {
-  ANSWERS, FINDING_ANSWERS, MAX, MIN_FINDING_CHARS, MIN_JUSTIFICATION_CHARS, MIN_REASON_CHARS, OVERRIDERS, RISKS,
+  ACTION_RAISERS, ANSWERS, FINDING_ANSWERS, MAX, MIN_FINDING_CHARS, MIN_JUSTIFICATION_CHARS, MIN_REASON_CHARS, OVERRIDERS, RISKS,
   SCORE_DECIMALS, SCORE_WEIGHT, STAGES, STEPS, STEP_GATES, TO_DO_STAGES, GATES, kindOf, rolesFor, stepAppliesToKind,
   type GateId, type Kind, type Stage, type StepDef, type StepId, type Tone,
 } from './model';
@@ -192,7 +192,7 @@ export interface Gate {
   overridable: false;
 }
 
-function evaluateGate(id: GateId, doc: InspectionDoc): Gate {
+function evaluateGate(id: GateId, doc: InspectionDoc, actor?: ActorLike): Gate {
   const base = { id, label: GATES[id], overridable: false as const };
   const items = doc.items ?? [];
   switch (id) {
@@ -213,11 +213,16 @@ function evaluateGate(id: GateId, doc: InspectionDoc): Gate {
       const n = (doc.findings ?? []).filter(f => findingProblems(f, ids).length > 0).length;
       return n === 0 ? { ...base, ok: true } : { ...base, ok: false, reason: `${n} finding${n === 1 ? ' is' : 's are'} incomplete.` };
     }
+    case 'raise_actions': {
+      // Only reviewers may raise actions, so a record that has findings must be completed by one. Without a person to judge, the gate has nothing to say.
+      const blocked = (doc.findings ?? []).length > 0 && !!actor && !has(ACTION_RAISERS, actor.role);
+      return blocked ? { ...base, ok: false, reason: 'Its findings need actions, and only a supervisor or another reviewer can raise them: ask one to complete it.' } : { ...base, ok: true };
+    }
   }
 }
 
-export function gatesFor(step: StepId, doc: InspectionDoc): Gate[] {
-  return (STEP_GATES[step] ?? []).map(id => evaluateGate(id, doc));
+export function gatesFor(step: StepId, doc: InspectionDoc, actor?: ActorLike): Gate[] {
+  return (STEP_GATES[step] ?? []).map(id => evaluateGate(id, doc, actor));
 }
 
 // ─── What a person can do now ─────────────────────────────────────────────
@@ -247,7 +252,7 @@ export function availableSteps(doc: InspectionDoc, actor: ActorLike): StepOption
     if (!stepAppliesToKind(def, kind) || !def.from.includes(stage)) continue;
     if (!has(rolesFor(def, kind), actor.role)) continue;
     const who = checkActor(def, doc, actor) as { ok: boolean; reason?: string; overridable?: boolean };
-    const gates = gatesFor(def.id, doc);
+    const gates = gatesFor(def.id, doc, actor);
     const failing = gates.find(g => !g.ok);
     let enabled = true;
     let reason: string | undefined;
@@ -335,7 +340,7 @@ export function prepareTransition(input: TransitionInput): TransitionResult {
   const who = checkActor(def, doc, actor, justification) as { ok: boolean; override?: boolean; reason?: string };
   if (!who.ok) return fail(who.reason as string);
 
-  for (const g of gatesFor(step, doc)) if (!g.ok) return fail(g.reason ?? g.label);
+  for (const g of gatesFor(step, doc, actor)) if (!g.ok) return fail(g.reason ?? g.label);
 
   const minNote = def.minNote ?? MIN_REASON_CHARS;
   if (def.reason && note.length < minNote) return fail(`A written note is required (at least ${minNote} characters).`);

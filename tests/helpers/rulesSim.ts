@@ -422,6 +422,9 @@ export class World {
 
   seed(path: string, data: any) { this.docs[path] = data; }
   pointer(uid: string, p: PointerDoc) { this.docs[`/users_by_uid/${uid}`] = p; }
+  /** What request.auth.token holds for an account: the sign-in email the rules compare. */
+  accounts: Record<string, { email?: string; email_verified?: boolean }> = {};
+  account(uid: string, a: { email?: string; email_verified?: boolean }) { this.accounts[uid] = a; }
 
   /** Evaluates the allow rule that governs `op` against the current database. Returns null when allowed, else why not. */
   private check(uid: string | null, op: Op, afterDocs: Record<string, any>, now: number): string | null {
@@ -437,7 +440,7 @@ export class World {
     sim.before = this.docs;
     sim.after = afterDocs;
     sim.request = {
-      auth: uid ? { uid } : null,
+      auth: uid ? { uid, token: this.accounts[uid] ?? {} } : null,
       time: new Ts(now),
       resource: { data: afterDocs[op.path] },
     };
@@ -472,7 +475,7 @@ export class World {
     sim.stats = { evals: 0, accessCalls: 0, byFn: {} };
     sim.before = this.docs;
     sim.after = this.docs;
-    sim.request = { auth: uid ? { uid } : null, time: new Ts(now), resource: null };
+    sim.request = { auth: uid ? { uid, token: this.accounts[uid] ?? {} } : null, time: new Ts(now), resource: null };
     sim.resource = path in this.docs ? { data: this.docs[path] } : null;
     sim.host = {
       isSignedIn: () => !!uid,

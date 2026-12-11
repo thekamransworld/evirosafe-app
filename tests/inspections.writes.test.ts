@@ -12,7 +12,7 @@ import { buildNewInspection, planFindingActions, planSaveWrite, planTransitionWr
 import { planNotifications, type NotifyUser } from '../src/lib/inspections/notify';
 import { SERVER_TIME, applyUpdate, isSentinel } from '../src/lib/shared/writes';
 import { NOTIFICATION_TYPES } from '../src/lib/shared/notifications';
-import { KINDS as ACTION_KINDS, PRIORITIES, SOURCE_TYPES } from '../src/lib/actions/model';
+import { CREATE_ROLES as ACTION_CREATE_ROLES, KINDS as ACTION_KINDS, PRIORITIES, SOURCE_TYPES } from '../src/lib/actions/model';
 
 // ─── the rules of the house, in plain lists ────────────────────────────────
 
@@ -685,6 +685,7 @@ test('model: the write-plan tables are complete and agree with the Actions modul
   for (const t of Object.values(M.ACTION_SOURCE)) assert.ok((SOURCE_TYPES as readonly string[]).includes(t), `${t} is an action source`);
   assert.ok((ACTION_KINDS as readonly string[]).includes(M.ACTION_KIND));
   assert.ok(M.ACTION_TITLE_MAX <= 200);
+  assert.deepEqual([...M.ACTION_RAISERS].sort(), [...(ACTION_CREATE_ROLES as readonly string[])].sort(), 'who may raise an action is who the Actions module lets create one');
   const FIELDS = new Set<string>([...M.CREATE_KEYS, 'score', 'closure', 'submission']);
   for (const d of Object.values(M.STEPS)) for (const w of d.writes) assert.ok(FIELDS.has(w), `${d.id} writes ${w}, which is not a field of the record`);
   for (const f of M.SAVE_FIELDS) assert.ok((M.CREATE_KEYS as readonly string[]).includes(f), `${f} is a field of the record`);

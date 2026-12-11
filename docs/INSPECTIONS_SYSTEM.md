@@ -58,8 +58,8 @@ Every gate is a hard requirement. Nobody can pass one by writing a justification
 | Step | Must be true |
 |---|---|
 | Start | The checklist has at least one item; A conductor is assigned |
-| Submit for review | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date |
-| Complete | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date |
+| Submit for review | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; The person completing it can raise the actions its findings need |
+| Complete | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; The person completing it can raise the actions its findings need |
 
 ## Answers, findings and the score
 
@@ -81,14 +81,15 @@ A finding that already has an action is locked in the record: it cannot be chang
 
 ## Findings become actions
 
-When a record is submitted (or a quick check is completed) every finding that has no action yet becomes one, in the same write:
+When a record is submitted (or a quick check is completed) every finding that has no action yet becomes one:
 
 - type `corrective`; priority from the risk (Low → low, Medium → medium, High → high, Critical → critical); owner and due date as the conductor wrote them;
 - source: the record, with its number and the finding's id (`source.type` is `inspection` or `audit`: a quick check counts as an inspection to the Actions module);
 - title: the record number and the first line of the finding; description: the checklist item, the finding and where it came from;
-- each action takes its number from the actions counter in the same transaction, and the finding then holds the id and number of its action.
+- each action is its OWN commit: it takes its number from the actions counter in the same transaction (the database accepts a counter that moves by exactly one in a commit, so three actions cannot share one), and the finding then holds the id and number of its action;
+- before making an action the service looks for one that already exists for that finding of that record, so a submission that stopped half way is finished by trying again and never makes an action twice.
 
-If any finding cannot become a valid action, the step is refused and nothing is written.
+If any finding cannot become a valid action, the step is refused before anything is written. If the connection drops after some actions were made, the record stays where it was, the person is told how many actions already exist, and trying again finishes it.
 
 ## Who is told
 
@@ -112,6 +113,16 @@ The person who took the step is never told about it. At most 25 people are told 
 Numbers are `INS-YYYY-NNNN`, `AUD-YYYY-NNNN`, `CHK-YYYY-NNNN`: one yearly counter per kind and organisation (counter documents `ins_<org>_2026`, `aud_<org>_2026`, `chk_<org>_2026`).
 A record is overdue when it is still scheduled or in progress and its due date is before today. Overdue is worked out when it is shown; it is never stored as a status.
 
+## What the database enforces, and what it does not
+
+The rules for the `inspections` collection are generated from this model (`scripts/inspections-rules-lib.mjs`) and tested against the engine for every stage, kind, step, role and relation (`tests/inspections.rules.sim.test.ts`). They are NOT in `firestore.rules` yet: they go in at go-live, together with the new screens.
+
+**Enforced:** who may create each kind and who may do each step (role, kind, and that you cannot review or close your own work); the signed submission and closure records, stamped with server time; an append-only history that names the person really making the request; server-stamped times; numbers tied to the yearly counter value (one cannot be invented or used twice); answers and findings saved only by the conductor while the record is in progress; a submitted checklist has as many answers as items and a score whose parts add up; the number of findings cannot change in a submission; no deletion of a numbered record; and the gates `template`, `conductor`, `answered`, `raise_actions`.
+
+**Not enforced** (a rule cannot loop over a checklist; the engine and the service check these): the gates `findings` and `findings_complete`; that the answers belong to real items; the contents of findings and checklist items beyond their number; that a finding's action link points to a real action; the rounding of the percentage; that a new conductor is a real person with a suitable role.
+
+**Proven by the in-repo interpreter, not yet live:** the rules, the engine and the service are tested against each other (every write of the service is judged by the generated rules), but the Firebase emulator has not been run and nothing here has been tried against the real database. At go-live, submit an inspection with three findings (three actions, one commit each, then the submission), and once cut the connection half way through a submission and try again.
+
 ## Defaults to confirm with the client's procedure
 
 These are defaults. Each is one line in `model.ts`, and the tests show where it matters.
@@ -129,15 +140,42 @@ These are defaults. Each is one line in `model.ts`, and the tests show where it 
 11. A finding that already has an action is locked in the record: change the action instead.
 12. Findings become corrective actions when the record is submitted, with the priority taken from the risk and the due date the conductor chose.
 13. On submission the HSE managers of the project are told. Everyone else hears about a record only when it is assigned to them, sent back, closed, cancelled, reopened or annotated.
+14. A record that has findings can be completed only by someone who may raise actions (admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead). So a worker can run a quick check with nothing to report, and a supervisor completes one that has findings.
+
+## Moving the old records
+
+Old inspections, audits and checklist runs are COPIED into numbered records by `scripts/upgrade-inspections.mjs` (a dry run first; `--apply` writes, after you type MOVE). The old records are never changed: they stay, read-only once the new rules are live, until somebody has checked the copies. A copy keeps the old id (`legacy_id`), the old status (`legacy_status`) and the dates it had, and takes the next number of its kind for this year, oldest first. Running it again skips what is already copied. Defaults to confirm:
+
+1. An old inspection becomes:
+
+| Old status | Becomes |
+| --- | --- |
+| Draft, Scheduled, Overdue | `scheduled` (overdue is now computed from the due date) |
+| Ongoing, In Progress | `in_progress` |
+| Submitted, Under Review, Pending Review | `submitted` (waits for a reviewer) |
+| Completed, Approved, Closed, Archived | `closed` (a reviewer can reopen it) |
+
+2. An old audit keeps its random number as `legacy_number` and gets a real one. In progress stays in progress, completed becomes closed, cancelled stays cancelled. Audits never had a project and the copy has none, so the whole organisation sees it.
+3. An old checklist run becomes a quick check (completed becomes closed). A run in which nothing was answered, or everything is not applicable, is marked not scored; the 100% the old screen stored is kept as `legacy.stored_score` and means nothing.
+4. The text of the checklist items comes from the organisation templates in the database. Where the template cannot be found (the 50 templates in `src/data.ts` are not in the database), the items are listed by number only, and the dry run says so for each record.
+5. Findings are carried over with their risk, owner, due date and the https photo links that are real. The random stock photos the old screen stored are dropped. Findings have no corrective action, because the old system never made them. Where no owner or risk was recorded, the conductor and Medium are used, and the dry run says so.
+6. Where nobody responsible can be identified, the administrator who runs the move is listed as the conductor, and as the person who closed a closed copy (who really closed it is in the old record).
+
+## Go-live order
+
+1. Deploy the rules that add the three counters (`ins`, `aud`, `chk`) to the common section. No client change.
+2. Run the move: the dry run, read its report, then `--apply`.
+3. Check the copies: the counts, a few records, the list.
+4. Deploy the generated inspections rules (the interim lock for `inspections` comes out) and the new screens together.
+
+The move comes before step 4 because the new rules only let a record start empty. To roll back, restore the previous `firestore.rules` with `git checkout` and deploy. Live checks: create; start; save an answer with the connection off, then on; submit with three findings; cut the connection half way through a submission once and try again; close by someone else; a worker quick check with nothing to report (accepted) and with a finding (refused); a client viewer cannot write.
 
 ## Not built yet
 
-The decision layer and the write plans exist and are tested (`model.ts`, `engine.ts`, `writes.ts`, `notify.ts`). Nothing in the app calls them yet. Still to build:
+The decision layer, the write plans, the rules generator, the service (`src/services/inspectionsService.ts`), the controller (`src/hooks/useInspectionsController.ts`) and the move of old records (`scripts/upgrade-inspections.mjs`) exist and are tested. Nothing in the app calls the service or the controller yet. Still to build:
 
-- the Firestore rules generated from `model.ts`, and the counters of the three kinds. Until then `inspections`, `audits`, `checklist_templates` and `checklist_runs` keep the interim role lock in `firestore.rules`;
-- the service (the transactions that read the server copy, take the numbers, write the record and its actions) and the controller;
-- the screens, the upload of evidence and the template library with versions;
-- the move of old inspections, audits and checklist runs into the new records.
+- putting the generated rules and the three counters into `firestore.rules` (go-live, in the order above). Until then `inspections`, `audits`, `checklist_templates` and `checklist_runs` keep the interim role lock;
+- the screens, the upload of evidence and the template library with versions.
 
 ## What the old screens get wrong, which this replaces
 

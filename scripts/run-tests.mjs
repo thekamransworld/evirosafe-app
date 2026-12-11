@@ -5,8 +5,9 @@
 //   npm run test:incidents  the incident-report suite
 //   npm run test:kpi        the KPI calculations and the screens that show them
 //   npm run test:all        everything
-//   node scripts/run-tests.mjs lock         only the interim role lock on the legacy collections
+//   node scripts/run-tests.mjs lock         only the role lock on the legacy collections
 //   node scripts/run-tests.mjs inspections  only the inspections decision layer
+//   node scripts/run-tests.mjs identity     only the identity lock (the pointer, the users, the organisations)
 //
 //   PTW      tests/ptw.lib.test.ts          the permit engine, gates, validity, gas, SIMOPS
 //            tests/ptw.rules.sim.test.ts    the generated Firestore rules, run against the engine
@@ -17,8 +18,8 @@
 //   ACTIONS  tests/actions.*.test.ts(x)     engine, rules (against the engine and forged writes), service,
 //                                           screens, and the one-off import
 //   SHARED   tests/shared.*.test.ts         counters and notifications rules, the notification service
-//   LOCK     tests/lock.rules.sim.test.ts   the interim role lock on inspections, audits, checklists, man-hours and the
-//                                           activity log, run against the real text of firestore.rules
+//   LOCK     tests/lock.rules.sim.test.ts   the role lock on the 37 old collections (inspections, audits, checklists, man-hours, the
+//                                           activity log and 31 registers), run against the real text of firestore.rules
 //   INSPECTIONS tests/inspections.*.test.ts  the decision layer of inspections, audits and quick checks
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
@@ -41,8 +42,9 @@ SUITES.incidents = [
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test'];
-SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test'];
-SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections];
+SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test'];
+SUITES.identity = ['identity.rules.sim.test'];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];

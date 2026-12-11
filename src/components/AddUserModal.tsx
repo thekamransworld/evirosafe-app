@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import { FormField } from './ui/FormField';
 import { useAppContext, useDataContext } from '../contexts';
 import { roles as rolesData } from '../config';
+import { canGrantRole } from '../lib/identity';
 import { useToast } from './ui/Toast';
 
 /**
@@ -113,7 +114,7 @@ export const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, def
             <FormField label="Role">
               <select value={formData.role} onChange={e => setFormData(p => ({ ...p, role: e.target.value as User['role'] }))}
                 className="w-full p-2 border rounded-md dark:bg-dark-background dark:border-dark-border dark:text-white">
-                {rolesData.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
+                {rolesData.filter(r => canGrantRole(activeUser?.role, r.key)).map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
               </select>
             </FormField>
             <FormField label="Assign Project (optional)">

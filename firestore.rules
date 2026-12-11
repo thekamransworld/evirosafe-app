@@ -10,10 +10,12 @@ rules_version = '2';
 // { docId, org_id, role }. These rules read that pointer to find out who's
 // asking and what org they belong to, then scope everything else by org_id.
 //
-// If you change how a user's role or org_id gets set anywhere in the app,
-// make sure the matching users_by_uid/{authUid} doc gets updated too — see
-// handleUpdateUser and signup() in the codebase, both of which already do
-// this. A stale pointer means stale permissions.
+// The pointer is only ever an exact COPY of the person's users record (rules
+// below): the person writes it at sign-up, and an administrator rewrites it when
+// they change a role or a project (handleUpdateUser). Nobody can write a role,
+// an organisation or a project into their own pointer or their own record. A
+// stale pointer still means stale permissions. docs/IDENTITY_LOCK.md has the
+// whole model, and tests/identity.rules.sim.test.ts runs this text.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -51,12 +53,75 @@ service cloud.firestore {
         (myRole() == 'ADMIN' || data.org_id == myOrgId());
     }
 
+    // ---- Identity records: the pointer and the users ----
+    // Every other rule asks the pointer who is calling, so the pointer must never say more than the person's users
+    // record says, and the record may only be written by an administrator (a person edits their own profile fields,
+    // nothing that grants anything). Reading is as it was.
+
+    // The users record a pointer copies, found by its document id.
+    function userOf(docId) {
+      return get(/databases/$(database)/documents/users/$(docId)).data;
+    }
+
+    // True when the pointer `ptr` says exactly what the users record `u` says (organisation, role, projects) and nothing else.
+    function ptrCopiesUser(ptr, u) {
+      return ptr.keys().hasOnly(['docId', 'org_id', 'role', 'project_ids'])
+        && ptr.get('org_id', null) != null
+        && ptr.get('org_id', null) == u.get('org_id', null)
+        && ptr.get('role', null) == u.get('role', null)
+        && ptr.get('project_ids', []) == u.get('project_ids', []);
+    }
+
+    // The record is this account's: it names the account (auth_uid), or it was never linked and carries the caller's own
+    // email (the invited person claiming the invite at sign-up, or an old account being linked for the first time).
+    function userIsAccount(uid, u) {
+      return u.get('auth_uid', null) == uid
+        || (u.get('auth_uid', null) == null && u.get('email', null) == request.auth.token.email);
+    }
+
+    // May an administrator touch the pointer `p`? Their own organisation's only, and a platform ADMIN's by a platform ADMIN only.
+    function adminMayTouchPointer(p) {
+      return isAdmin() && (myRole() == 'ADMIN' || (p.get('org_id', null) == myOrgId() && p.get('role', null) != 'ADMIN'));
+    }
+
+    // A person's change to their own record: profile fields only, nothing that grants or identifies.
+    function selfChangesOnlyProfile(before, after) {
+      return !after.diff(before).affectedKeys().hasAny(['id', 'org_id', 'email', 'role', 'project_ids', 'auth_uid', 'status']);
+    }
+
+    // The one other thing a person may do to their own record: claim the invite. The record was never linked and was not
+    // switched off; it becomes active and linked to this account, and nothing but the name changes with it.
+    function selfActivates(before, after) {
+      return after.diff(before).affectedKeys().hasOnly(['status', 'auth_uid', 'name'])
+        && after.get('status', null) == 'active'
+        && after.get('auth_uid', null) == request.auth.uid
+        && before.get('auth_uid', null) == null
+        && before.get('status', null) != 'active'
+        && before.get('status', null) != 'inactive';
+    }
+
+    // An administrator's change to a record: never to the account it is linked to, and the ADMIN role (given, taken away,
+    // or a record that already has it) only by a platform ADMIN.
+    function adminChangesUser(before, after) {
+      return after.get('auth_uid', null) == before.get('auth_uid', null)
+        && (myRole() == 'ADMIN' || (before.get('role', null) != 'ADMIN' && after.get('role', null) != 'ADMIN'));
+    }
+
     // ---- Pointer collection ----
-    // Only the account owner can ever read or write their own pointer. Never
-    // listable — nobody queries this collection, they always know their own
-    // UID (it's their own auth.uid), which is all this collection is keyed by.
+    // Keyed by the account's own auth uid, never listed. Only the owner reads it. It is created by the owner as an exact
+    // copy of the users record that is theirs, and rewritten as an exact copy by the owner, or by an administrator of the
+    // organisation when a role or a project changes (so the change takes effect at once). Removing a person removes it.
     match /users_by_uid/{uid} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid;
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn() && request.auth.uid == uid
+        && ptrCopiesUser(request.resource.data, userOf(request.resource.data.docId))
+        && userIsAccount(uid, userOf(request.resource.data.docId));
+      allow update: if isSignedIn()
+        && ptrCopiesUser(request.resource.data, userOf(request.resource.data.docId))
+        && ((request.auth.uid == uid && userIsAccount(uid, userOf(request.resource.data.docId)))
+            || (adminMayTouchPointer(resource.data) && adminMayTouchPointer(request.resource.data)
+                && userOf(request.resource.data.docId).get('auth_uid', null) == uid));
+      allow delete: if isSignedIn() && (request.auth.uid == uid || adminMayTouchPointer(resource.data));
     }
 
     // ---- Users ----
@@ -71,19 +136,21 @@ service cloud.firestore {
         resource.data.email == request.auth.token.email ||
         isOrgScoped(resource.data)
       );
-      // Invites create new user docs before that person has ever signed in,
-      // so this can't require the pointer to exist — only that the creator
-      // is a real admin of the org they're inviting into, UNLESS that admin
-      // is the platform-level ADMIN role, who can invite into any org.
-      allow create: if isAdmin() && (myRole() == 'ADMIN' || request.resource.data.org_id == myOrgId());
-      // You can always update your own record (self-service profile changes);
-      // admins can update anyone in their own org. Nobody can move a record
-      // to a different org_id than it already had via this path.
-      allow update: if isSignedIn() && (
-        resource.data.email == request.auth.token.email ||
-        (isAdmin() && isOrgScoped(resource.data))
-      ) && request.resource.data.org_id == resource.data.org_id;
-      allow delete: if isAdmin() && isOrgScoped(resource.data);
+      // An invite: made by an administrator of the organisation (the platform ADMIN may invite into any), not yet linked
+      // to an account, and the ADMIN role only ever given by a platform ADMIN. This is the only way a role is first given.
+      allow create: if isAdmin() && (myRole() == 'ADMIN' || request.resource.data.org_id == myOrgId())
+        && request.resource.data.get('status', null) == 'invited'
+        && !('auth_uid' in request.resource.data)
+        && (myRole() == 'ADMIN' || request.resource.data.get('role', null) != 'ADMIN');
+      // Nobody moves a record to another organisation. A person changes their own profile fields or claims their own
+      // invite; an administrator changes anyone's record in their organisation (adminChangesUser has the limits).
+      allow update: if isSignedIn() && request.resource.data.org_id == resource.data.org_id && (
+        (resource.data.email == request.auth.token.email
+          && (selfChangesOnlyProfile(resource.data, request.resource.data) || selfActivates(resource.data, request.resource.data)))
+        || (isAdmin() && isOrgScoped(resource.data) && adminChangesUser(resource.data, request.resource.data))
+      );
+      allow delete: if isAdmin() && isOrgScoped(resource.data)
+        && (myRole() == 'ADMIN' || resource.data.get('role', null) != 'ADMIN');
     }
 
     function myProjectIds() {
@@ -117,16 +184,23 @@ service cloud.firestore {
     // every organization, not just their own.
     match /organizations/{orgId} {
       allow read: if isSignedIn() && (myRole() == 'ADMIN' || orgId == myOrgId());
-      // Creating a brand-new org has no existing pointer to check against yet
-      // — this is the bootstrap path. Anyone signed in can create one; update
-      // and delete require already being an admin of that specific org, or
-      // being the platform-level ADMIN role.
-      allow create: if isSignedIn();
+      // Creating an organisation takes an administrator. It used to be open to anyone signed in (a bootstrap path), but
+      // nothing in the app bootstraps that way: a person can only sign up into an invite, and an invite needs an
+      // administrator, so the first administrator of a new deployment is made in the console. Update and delete
+      // require being an admin of that specific org, or the platform-level ADMIN role.
+      allow create: if isAdmin();
       allow update, delete: if isAdmin() && (myRole() == 'ADMIN' || orgId == myOrgId());
     }
 
     // ---- Every other collection: same rule, org_id must match ----
-    match /projects/{docId}            { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
+    // Role lock, second batch: see the note above the inspections rule.
+    match /projects/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
     // >>> INCIDENTS: generated by scripts/gen-rules.mjs from src/lib/incidents/model.ts. Do not edit by hand.
     // Regenerate with: npm run gen:rules      Verify in CI with: npm run check:rules
     //
@@ -499,6 +573,24 @@ service cloud.firestore {
     // NOT ENFORCED: which status an inspection moves to, that the person who conducted an inspection is not the
     // one who approves it, project scoping of audits (they carry no project_id), and whom a log entry names.
     // Phase 2 replaces the inspections, audits and checklist blocks with generated rules. tests/lock.rules.sim.test.ts runs this text.
+    // ---- ROLE LOCK, second batch: the 31 other old collections ----
+    // Every one of them was open to every member of the organisation, a read-only client viewer included. Reading is
+    // exactly as it was. Writing needs a role, from the same lists (isStaff, isReviewer, isApprover):
+    //   registers and logs kept by the HSE function and supervisors: created and changed by reviewers, deleted by approvers
+    //     projects, signs, training_courses, training_records, chemicals, contractor_companies, ppe_items, ffd_assessments,
+    //     legal_compliance_items, emergency_plans, emergency_drills, controlled_documents, compliance_tracking, rca_records,
+    //     plans, rams, tbt_sessions, training_sessions, hazards, contractor_workers, ppe_assignments, shift_logs, env_readings,
+    //     waste_records, safety_meetings, site_access_logs
+    //   bbs_observations: created by staff (workers report what they see), changed by reviewers, deleted by approvers
+    //   dsar_requests, retention_policies, processing_activities, data_breaches (the privacy screen is for administrators):
+    //     created, changed and deleted by approvers
+    // The lists are never narrower than what the screens allow (the sidebar shows these screens to administrators, HSE
+    // managers, HSE officers and supervisors; the lists also take in inspectors and site leads, who cannot open most of them).
+    // An update cannot move a document to another organisation or to a project the writer cannot reach. A role the
+    // organisation made up (not in the lists) cannot write here, as in the first batch.
+    // NOT ENFORCED: status order or who approves what inside these records (plans and RAMS get an approval engine in
+    // Phase 3), and the identity records (users, users_by_uid, organizations), which are not locked by this batch.
+    // tests/lock.rules.sim.test.ts runs this text and fails if a new collection is left open.
     match /inspections/{docId} {
       allow read: if isAccessible(resource.data);
       allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
@@ -901,9 +993,28 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isAccessible(resource.data) && isApprover(myPointer());
     }
-    match /plans/{docId}               { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /rams/{docId}                { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /signs/{docId}               { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
+    // Role lock, second batch: see the note above the inspections rule.
+    match /plans/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /rams/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /signs/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
     // >>> ACTIONS: generated by scripts/gen-rules.mjs from src/lib/actions/model.ts. Do not edit by hand.
     // Regenerate with: npm run gen:rules      Verify in CI with: npm run check:rules
     //
@@ -1181,39 +1292,203 @@ service cloud.firestore {
       allow delete: if actDeleteOk(resource.data);
     }
     // <<< ACTIONS
-    match /tbt_sessions/{docId}        { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /training_courses/{docId}    { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /training_records/{docId}    { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /training_sessions/{docId}   { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /chemicals/{docId}           { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
+    // Role lock, second batch: see the note above the inspections rule.
+    match /tbt_sessions/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /training_courses/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /training_records/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /training_sessions/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /chemicals/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
     // Interim role lock, see the note above the inspections rule.
     match /audit_logs/{docId} {
       allow read: if isOrgScoped(resource.data);
       allow create: if isOrgScoped(request.resource.data);
       allow update, delete: if false;
     }
-    match /bbs_observations/{docId}    { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /hazards/{docId}                { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /contractor_companies/{docId}   { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /contractor_workers/{docId}     { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /ppe_items/{docId}              { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /ppe_assignments/{docId}        { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /shift_logs/{docId}             { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /ffd_assessments/{docId}        { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /env_readings/{docId}           { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /legal_compliance_items/{docId} { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /waste_records/{docId}          { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /safety_meetings/{docId}        { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
-    match /emergency_plans/{docId}        { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /emergency_drills/{docId}       { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /controlled_documents/{docId}   { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /dsar_requests/{docId}          { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /retention_policies/{docId}     { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /processing_activities/{docId}  { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /data_breaches/{docId}          { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /compliance_tracking/{docId}    { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /rca_records/{docId}            { allow read: if isOrgScoped(resource.data); allow create: if isOrgScoped(request.resource.data); allow update, delete: if isOrgScoped(resource.data); }
-    match /site_access_logs/{docId}       { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }
+    // Role lock, second batch: see the note above the inspections rule.
+    match /bbs_observations/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isStaff(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /hazards/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /contractor_companies/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /contractor_workers/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /ppe_items/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /ppe_assignments/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /shift_logs/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /ffd_assessments/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /env_readings/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /legal_compliance_items/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /waste_records/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /safety_meetings/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
+    match /emergency_plans/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /emergency_drills/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /controlled_documents/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /dsar_requests/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isApprover(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /retention_policies/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isApprover(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /processing_activities/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isApprover(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /data_breaches/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isApprover(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /compliance_tracking/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /rca_records/{docId} {
+      allow read: if isOrgScoped(resource.data);
+      allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
+      allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
+        && isReviewer(myPointer());
+      allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
+    }
+    match /site_access_logs/{docId} {
+      allow read: if isAccessible(resource.data);
+      allow create: if isAccessible(request.resource.data) && isReviewer(myPointer());
+      allow update: if isAccessible(resource.data) && isAccessible(request.resource.data)
+        && request.resource.data.org_id == resource.data.org_id && isReviewer(myPointer());
+      allow delete: if isAccessible(resource.data) && isApprover(myPointer());
+    }
     // Read-only since the actions rebuild: its records were imported into `actions` (scripts/migrate-actions.mjs).
     match /corrective_actions/{docId}     { allow read: if isOrgScoped(resource.data); allow write: if false; }
     // Interim role lock, see the note above the inspections rule.
@@ -1243,7 +1518,7 @@ service cloud.firestore {
     //
     // Writes are limited to the roles that can run training sessions in the app
     // (the same four that hold the training update permission). Training
-    // records themselves are writable by any org member, so the public document
+    // records themselves are writable by every reviewer (HSE officers, supervisors and above), so the public document
     // - not the private record - is what a verifier trusts, and it gets the
     // tighter rule. A custom role not listed here cannot issue certificates.
     function canIssueCertificates() {
