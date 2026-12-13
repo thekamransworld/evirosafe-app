@@ -72,13 +72,17 @@ export default {
         'shimmer':    'shimmer 2s linear infinite',
       },
       keyframes: {
+        // The last frame must be `transform: none`, not translateY(0): these animations use `forwards`, so the last frame
+        // stays on the element for good, and any element with a transform becomes the reference box for position: fixed
+        // inside it. A page wrapped in animate-fade-in then pinned its modals to the page instead of the window (the overlay
+        // stopped short of the sidebar and the dialog spilled over its own header). `none` looks the same and leaves nothing behind.
         fadeIn: {
           '0%':   { opacity: '0', transform: 'translateY(8px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' },
+          '100%': { opacity: '1', transform: 'none' },
         },
         slideUp: {
           '0%':   { opacity: '0', transform: 'translateY(16px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' },
+          '100%': { opacity: '1', transform: 'none' },
         },
         shimmer: {
           '0%':   { backgroundPosition: '-200% 0' },
