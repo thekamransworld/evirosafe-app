@@ -49,12 +49,14 @@ export const limit = (n: number) => ({ kind: 'limit', n });
 export const where = (field: string, op: string, value: unknown) => ({ field, op, value });
 export const query = (col: Ref, ...constraints: Array<{ field: string; op: string; value: unknown }>) => ({ col, constraints });
 export async function getDocs(q: { col: Ref; constraints: Array<{ field: string; op: string; value: unknown }> }) { return getDocsFromServer(q); }
+/** A field of a document, following dotted paths ("source.id") like a real query does. */
+const valueAt = (data: unknown, field: string): unknown => field.split('.').reduce<any>((v, k) => (v === null || v === undefined ? undefined : v[k]), data);
 export async function getDocsFromServer(q: { col: Ref; constraints: Array<{ field: string; op: string; value: unknown }> }) {
   const prefix = `${q.col.path}/`;
   const docs = Object.entries(fake.world.docs)
     .filter(([path, data]) => path.startsWith(prefix) && q.constraints.every(c => {
       if (c.op !== '==') throw new Error(`fake firestore: operator ${c.op} not supported`);
-      return (data as any)[c.field] === c.value;
+      return valueAt(data, c.field) === c.value;
     }))
     .map(([path, data]) => ({ id: path.split('/').pop() as string, data: () => data }));
   return { docs, empty: docs.length === 0, size: docs.length };
@@ -96,6 +98,9 @@ function commit(queue: Queued[]) {
   const res = fake.world.commit(fake.uid, ops, fake.serverNow);
   if (res.ok === false) { fake.lastDenied = { path: res.op.path, why: res.why }; throw denied(); }
 }
+
+/** A plain write (what an offline save uses): judged by the rules like any other, applied at once. */
+export async function updateDoc(ref: Ref, data: any) { commit([{ kind: 'update', ref, data }]); }
 
 export function writeBatch(_db: unknown) {
   const queue: Queued[] = [];
@@ -146,7 +151,7 @@ export function onSnapshot(
   const prefix = `${q.col.path}/`;
   const docs = Object.entries(fake.world.docs)
     .filter(([path, data]) => path.startsWith(prefix) && q.constraints.every(c => {
-      const v = (data as any)[c.field];
+      const v = valueAt(data, c.field);
       if (c.op === '==') return v === c.value;
       if (c.op === 'in') return (c.value as unknown[]).includes(v);
       throw new Error(`fake firestore: operator ${c.op} not supported`);

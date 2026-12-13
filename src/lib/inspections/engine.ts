@@ -37,7 +37,13 @@ export interface InspectionDoc {
   status?: string;
   number?: string;
   conductor_id?: string;
-  created_by?: string;
+  creator_id?: string;
+  /** Set when the record was made from an old one by the upgrade (scripts/upgrade-inspections.mjs). */
+  legacy_id?: string;
+  /** The old audit number, kept by the upgrade; shown in search. */
+  legacy_number?: string;
+  location?: { text?: string };
+  scope?: string;
   /** The checklist as it was when the inspection was made (a copy: later edits of the template never change it). */
   items?: TemplateItem[];
   answers?: Record<string, AnswerRec>;

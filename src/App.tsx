@@ -76,7 +76,7 @@ import { MobileNav, useMobileNav } from './components/layout/MobileNav';
 // Original feature components (unchanged)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Reports }         from './components/Reports';
-import { Inspections }     from './components/Inspections';
+import { InspectionsRoute } from './components/inspections/InspectionsRoute';
 import { Ptw }             from './components/Ptw';
 import { Rams }            from './components/Rams';
 import { Plans }           from './components/Plans';
@@ -465,7 +465,7 @@ const AppContent: React.FC = () => {
             </>
           )}
 
-          {currentView === 'inspections' && <Inspections />}
+          {currentView === 'inspections' && <InspectionsRoute />}
           {(currentView === 'actions' || currentView === 'corrective-actions') && <Actions />}
 
           {currentView === 'plans' && (

@@ -166,16 +166,17 @@ Old inspections, audits and checklist runs are COPIED into numbered records by `
 1. Deploy the rules that add the three counters (`ins`, `aud`, `chk`) to the common section. No client change.
 2. Run the move: the dry run, read its report, then `--apply`.
 3. Check the copies: the counts, a few records, the list.
-4. Deploy the generated inspections rules (the interim lock for `inspections` comes out) and the new screens together.
+4. Deploy the generated inspections rules (the interim lock for `inspections` comes out) and the new screens together: set `INSPECTIONS_V2_ENABLED` to true in `src/lib/inspections/flag.ts`. While it is false the app shows the old Inspections screen and none of the new system runs.
 
 The move comes before step 4 because the new rules only let a record start empty. To roll back, restore the previous `firestore.rules` with `git checkout` and deploy. Live checks: create; start; save an answer with the connection off, then on; submit with three findings; cut the connection half way through a submission once and try again; close by someone else; a worker quick check with nothing to report (accepted) and with a finding (refused); a client viewer cannot write.
 
 ## Not built yet
 
-The decision layer, the write plans, the rules generator, the service (`src/services/inspectionsService.ts`), the controller (`src/hooks/useInspectionsController.ts`) and the move of old records (`scripts/upgrade-inspections.mjs`) exist and are tested. Nothing in the app calls the service or the controller yet. Still to build:
+The decision layer, the write plans, the rules generator, the service (`src/services/inspectionsService.ts`), the controller (`src/hooks/useInspectionsController.ts`), the move of old records (`scripts/upgrade-inspections.mjs`) and the first screens (`src/components/inspections`: the list with its tabs and filters, creating a record, and a record with its next steps, each blocked step giving its reason) exist and are tested. The screens are dark behind the switch above. Still to build:
 
+- conducting a record on screen: answering items, writing findings, attaching photos, with autosave that works offline;
 - putting the generated rules and the three counters into `firestore.rules` (go-live, in the order above). Until then `inspections`, `audits`, `checklist_templates` and `checklist_runs` keep the interim role lock;
-- the screens, the upload of evidence and the template library with versions.
+- the template library with versions, and pointing the KPI, statistics, export and profile screens at the new records.
 
 ## What the old screens get wrong, which this replaces
 
