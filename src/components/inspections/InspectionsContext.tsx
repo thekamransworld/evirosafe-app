@@ -1,7 +1,8 @@
 // What the inspections screens read: the live list (split into numbered and old records), who is signed in, the people, projects
 // and templates, and the three calls the screens make. The provider owns the live list, so the subscription exists only while the
 // Inspections screen is open. Tests supply a value to InspectionsContext directly.
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { offlineStorageReady } from '../../firebase';
 import { useAppContext, useDataContext } from '../../contexts';
 import { useToast } from '../ui/Toast';
 import { splitRecords, useInspectionsController, type InspectionsController } from '../../hooks/useInspectionsController';
@@ -21,6 +22,9 @@ export interface InspectionsValue {
   language: string;
   create: InspectionsController['handleCreateRecord'];
   step: InspectionsController['handleRecordStep'];
+  save: InspectionsController['handleSaveRecord'];
+  /** Unsent writes survive a reload on this device. */
+  durable: boolean;
 }
 
 export const InspectionsContext = createContext<InspectionsValue | null>(null);
@@ -42,11 +46,13 @@ export const InspectionsProvider: React.FC<{ children: React.ReactNode }> = ({ c
     actor, orgId, projectIds: data.actionProjectIds ?? null, identityReady: !!actor && !!orgId,
     inspectionList: list, setInspectionList: setList, usersList: app.usersList ?? [], toast,
   });
+  const [durable, setDurable] = useState(false);
+  useEffect(() => { void offlineStorageReady.then(setDurable); }, []);
   const { records, legacy, upgradedLegacy } = useMemo(() => splitRecords(list), [list]);
   const value = useMemo<InspectionsValue>(() => ({
     actor, ready: ctl.inspectionsReady, records, legacy, upgradedLegacy,
     users: app.usersList ?? [], projects: data.projects ?? [], templates: (data.checklistTemplates ?? []) as TemplateLite[], language: app.language || 'en',
-    create: ctl.handleCreateRecord, step: ctl.handleRecordStep,
-  }), [actor, ctl, records, legacy, upgradedLegacy, app.usersList, app.language, data.projects, data.checklistTemplates]);
+    create: ctl.handleCreateRecord, step: ctl.handleRecordStep, save: ctl.handleSaveRecord, durable,
+  }), [actor, ctl, durable, records, legacy, upgradedLegacy, app.usersList, app.language, data.projects, data.checklistTemplates]);
   return <InspectionsContext.Provider value={value}>{children}</InspectionsContext.Provider>;
 };

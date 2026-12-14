@@ -133,13 +133,13 @@ const detail = (who: keyof typeof PEOPLE, r: InspectionDoc, over: Partial<Inspec
 test('record: a blocked step says why; submit stays blocked while items are unanswered, and the person is shown what is missing', () => {
   const r = rec('d01', { status: 'in_progress', answers: { i1: { value: 'pass' } } });
   const html = detail('conductor', r);
-  assert.match(text(chunk(html, 'progress', '</div>')), /Answered 1 of 3 items/);
+  assert.match(text(chunk(html, 'conduct-progress', '</p>')), /Answered 1 of 3 ·/);
   assert.ok(has(html, 'step-submit') && disabled(html, 'step-submit'), 'submit is there but not usable');
   assert.ok(has(html, 'blocked-submit'));
   assert.match(text(chunk(html, 'blocked-submit', '</li>')), /Submit/);
   assert.match(text(chunk(html, 'blocked-submit', '</li>')).toLowerCase(), /answer|item/);
   assert.ok(!has(html, 'actions-hint'));
-  assert.ok(has(html, 'items') && /Not answered/.test(text(chunk(html, 'items', '</ul>'))));
+  assert.ok(/Not answered/.test(text(chunk(html, 'item-i2', '</li>'))), 'the person can find what is still open');
   assert.ok(has(html, 'step-cancel') || has(html, 'blocked-cancel'), 'every step this person has is listed, usable or not');
 });
 
@@ -151,7 +151,8 @@ test('record: ready to submit with findings: submit is usable and says how many 
   const html = detail('conductor', r);
   assert.ok(!disabled(html, 'step-submit'));
   assert.match(text(chunk(html, 'actions-hint', '</p>')), /2 findings become corrective actions/);
-  const list = chunk(html, 'findings', '</ul>');
+  // The read-only list, as a reviewer sees it (the conductor gets the editable cards).
+  const list = chunk(detail('reviewer', r), 'findings', '</ul>');
   assert.match(text(list), /High/);
   assert.match(text(list), /Low/);
   assert.match(text(list), new RegExp(`Owner: ${PEOPLE.reviewer.name}`));
@@ -222,4 +223,25 @@ test('record: a photo link that is not a safe https link (from an old or edited 
   assert.doesNotMatch(html, /javascript:/);
   assert.doesNotMatch(html, /http:\/\/insecure/);
   assert.match(html, /href="https:\/\/res\.example\.test\/ok\.jpg"/);
+});
+
+// ─── conducting ───────────────────────────────────────────────────────────
+
+test('conducting: only the conductor, only while in progress, gets the answer buttons and the finding cards', () => {
+  const r = rec('d10', {
+    status: 'in_progress', answers: { i1: { value: 'fail', note: 'seen twice' } },
+    findings: [finding('f1', 'i1', { evidence: [{ url: 'javascript:alert(1)' }] }), finding('f2', 'i1', { action_id: 'a1', action_ref: 'ACT-2026-0001' })],
+  });
+  const html = detail('conductor', r);
+  assert.ok(has(html, 'conduct') && has(html, 'save-status') && has(html, 'add-general'));
+  assert.ok(!has(html, 'items') && !has(html, 'findings') && !has(html, 'progress'), 'nothing is shown twice');
+  assert.match(tag(html, 'answer-i1-fail'), /aria-pressed="true"/);
+  assert.match(tag(html, 'answer-i1-pass'), /aria-pressed="false"/);
+  assert.match(tag(html, 'risk-f1-High'), /aria-pressed="true"/);
+  assert.ok(has(html, 'photo-f1') && html.includes('seen twice'));
+  assert.ok(!has(html, 'photo-f2') && !has(html, 'risk-f2-High'), 'a finding with an action is read only');
+  assert.match(text(html), /Already action ACT-2026-0001/);
+  assert.ok(!html.includes('javascript:'));
+  for (const who of ['reviewer', 'viewer'] as const) assert.ok(!has(detail(who, r), 'conduct'));
+  assert.ok(!has(detail('conductor', rec('d11', { status: 'scheduled' })), 'conduct'));
 });

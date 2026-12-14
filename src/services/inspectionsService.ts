@@ -20,7 +20,7 @@
 import { db } from '../firebase';
 import {
   collection, deleteField, doc, getDocFromServer, getDocs, onSnapshot, query, runTransaction, serverTimestamp,
-  Timestamp, updateDoc, where, writeBatch,
+  Timestamp, updateDoc, waitForPendingWrites, where, writeBatch,
   type DocumentSnapshot,
 } from 'firebase/firestore';
 import { stripUndefined } from '../lib/shared/clean';
@@ -191,6 +191,8 @@ export interface StepRequest {
   justification?: string;
   fields?: StepFields;
   orgUsers?: NotifyUser[];
+  /** How long to wait for this device's unsent writes (tests shorten it). */
+  syncWaitMs?: number;
 }
 
 export type StepOutcome =
@@ -255,10 +257,22 @@ async function raiseFindingActions(rec: InspectionDoc, findings: Finding[], acto
   return { ok: true, links, created };
 }
 
+export const NOT_SYNCED = 'Changes made on this device have not reached the server yet. Check the connection, then try again.';
+
+/** A step is decided on the server's copy, so it waits until the server has what this device wrote. */
+function writesSent(ms: number): Promise<boolean> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (ok: boolean) => { clearTimeout(timer); resolve(ok); };
+    waitForPendingWrites(db).then(() => done(true), () => done(false));
+  });
+}
+
 export async function performInspectionStep(req: StepRequest): Promise<StepOutcome> {
   let statusBefore: string | undefined;
   const progress = { made: 0 };
   try {
+    if (!(await writesSent(req.syncWaitMs ?? 8000))) return { ok: false, reason: NOT_SYNCED };
     const read = await readInspection(req.inspectionId);
     if (read.ok === false) return { ok: false, reason: read.reason };
     const rec = read.inspection;

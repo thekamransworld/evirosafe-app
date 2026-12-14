@@ -35,12 +35,14 @@ const auth = getAuth(app);
 
 // --- ENABLE OFFLINE PERSISTENCE ---
 // This allows the app to work without internet
-enableIndexedDbPersistence(db).catch((err) => {
+// True only when writes made offline survive a reload. With a second tab open, or an old browser, they stay in memory.
+export const offlineStorageReady: Promise<boolean> = enableIndexedDbPersistence(db).then(() => true, (err) => {
     if (err.code == 'failed-precondition') {
         console.warn("Offline persistence failed: Multiple tabs open.");
     } else if (err.code == 'unimplemented') {
         console.warn("Offline persistence not supported by browser.");
     }
+    return false;
 });
 
 export { app, db, auth };

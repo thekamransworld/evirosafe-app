@@ -2,8 +2,9 @@
 // the counts in the summary, how a score reads, and the content the create form sends. No React, so it is tested directly.
 
 import { MIN_JUSTIFICATION_CHARS, ORG_WIDE } from '../shared/roles';
-import { CONDUCTORS, KINDS, kindOf, type Kind } from './model';
-import { availableSteps, isOverdue, normalizeStage, type ActorLike, type InspectionDoc, type Score, type StepOption, type TemplateItem } from './engine';
+import { CONDUCTORS, FINDING_ANSWERS, KINDS, MAX, STAFF, kindOf, type AnswerValue, type Kind } from './model';
+import type { Draft, SaveState } from './autosave';
+import { availableSteps, isOverdue, normalizeStage, type ActorLike, type Finding, type InspectionDoc, type Score, type StepOption, type TemplateItem } from './engine';
 
 export type Tab = 'me' | 'todo' | 'review' | 'done' | 'all';
 export const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
@@ -163,4 +164,52 @@ export function stepProblem(o: StepOption, note: string, justification: string, 
   if (o.needsJustification && justification.trim().length < MIN_JUSTIFICATION_CHARS) return `Write a justification of at least ${MIN_JUSTIFICATION_CHARS} characters. It is kept in the history and flagged.`;
   if (o.id === 'reassign' && !conductor) return 'Choose the new conductor.';
   return '';
+}
+
+// ─── conducting a record ──────────────────────────────────────────────────
+
+export const blankFinding = (id: string, itemId?: string): Finding => ({ id, ...(itemId ? { item_id: itemId } : {}), description: '', risk: '', owner_id: '', due_date: '' });
+const untouched = (f: Finding) => !f.action_id && !f.description && !f.risk && !f.owner_id && !f.due_date && !f.evidence?.length;
+/** A finding nobody wrote anything in goes when its item no longer needs one. */
+const tidy = (list: Finding[], itemId: string) => list.filter(f => f.item_id !== itemId || !untouched(f));
+
+/** Fail and Partial open a finding. Choosing the same answer again changes nothing (a double tap must not erase it). */
+export function setAnswer(d: Draft, itemId: string, value: AnswerValue, newId: () => string): Draft {
+  if (d.answers[itemId]?.value === value) return d;
+  const answers = { ...d.answers, [itemId]: { ...d.answers[itemId], value } };
+  if (!FINDING_ANSWERS.includes(value)) return { answers, findings: tidy(d.findings, itemId) };
+  const has = d.findings.some(f => f.item_id === itemId) || d.findings.length >= MAX.findings;
+  return { answers, findings: has ? d.findings : [...d.findings, blankFinding(newId(), itemId)] };
+}
+export function clearAnswer(d: Draft, itemId: string): Draft {
+  const answers = { ...d.answers };
+  delete answers[itemId];
+  return { answers, findings: tidy(d.findings, itemId) };
+}
+export function setNote(d: Draft, itemId: string, note: string): Draft {
+  const a = d.answers[itemId];
+  return a ? { ...d, answers: { ...d.answers, [itemId]: { value: a.value, ...(note ? { note } : {}) } } } : d;
+}
+export const addFinding = (d: Draft, id: string, itemId?: string): Draft => (d.findings.length >= MAX.findings ? d : { ...d, findings: [...d.findings, blankFinding(id, itemId)] });
+/** A finding that already has an action is locked: the action is changed instead. */
+export const editFinding = (d: Draft, id: string, change: Partial<Finding>): Draft => ({ ...d, findings: d.findings.map(f => (f.id === id && !f.action_id ? { ...f, ...change } : f)) });
+export const removeFinding = (d: Draft, id: string): Draft => ({ ...d, findings: d.findings.filter(f => f.id !== id || !!f.action_id) });
+const evidenceOf = (d: Draft, id: string) => d.findings.find(f => f.id === id)?.evidence ?? [];
+export const addEvidence = (d: Draft, id: string, url: string, name: string): Draft => editFinding(d, id, { evidence: [...evidenceOf(d, id), { url, name }] });
+export const removeEvidence = (d: Draft, id: string, url: string): Draft => editFinding(d, id, { evidence: evidenceOf(d, id).filter(e => e.url !== url) });
+
+/** Who can be made responsible: active staff who can see the project. */
+export const ownerChoices = (users: UserLite[], projectId: string): UserLite[] => (users ?? []).filter(u =>
+  (!u.status || u.status === 'active') && (STAFF as readonly string[]).includes(u.role ?? '')
+  && ((ORG_WIDE as readonly string[]).includes(u.role ?? '') || !projectId || (u.project_ids ?? []).includes(projectId)));
+
+/** The line that says where the answers are. `durable`: this device keeps unsent writes through a reload. */
+export function saveText(state: SaveState, problem: string, durable: boolean, online: boolean): string {
+  const line = state === 'failed' ? `Not saved: ${problem}`
+    : state === 'typing' ? 'Saving…'
+    : state === 'sending' ? (durable ? 'Saved on this device, not on the server yet.' : 'Not saved yet. Keep this screen open.')
+    : state === 'saved' ? 'Saved.' : '';
+  if (online) return line;
+  const off = durable ? 'You are offline. Answers are kept on this device and sent later.' : 'You are offline and this device cannot keep answers. Keep this screen open.';
+  return state === 'failed' ? `${off} ${line}` : off;
 }

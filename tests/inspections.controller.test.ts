@@ -150,3 +150,18 @@ test('the hook: saving an unloaded record is refused; an answer the server later
   } finally { console.error = orig; }
   assert.ok(c.t.bad.some(m => /did not accept a saved answer/.test(m)), 'the person is told');
 });
+
+test('the hook: a save is compared with what the screen last wrote, not with a list that is a moment behind', async () => {
+  const maker = mount({ actor: actorOf(PEOPLE.conductor) });
+  fake.uid = PEOPLE.conductor.uid;
+  const made: any = await maker.ctl.handleCreateRecord(content(), 'in_progress');
+  assert.ok(made.ok === true, made.reason);
+  const id = made.inspection.id;
+  const answer = (value: string) => ({ answers: { i1: { value } }, findings: [] });
+  const first: any = mount({ inspectionList: [{ ...fake.world.docs[`/inspections/${id}`], id }] }).ctl.handleSaveRecord(id, answer('pass'));
+  await first.synced;
+  const c = mount({ inspectionList: [{ ...fake.world.docs[`/inspections/${id}`], id }] }); // this list stays at "pass"
+  await (c.ctl.handleSaveRecord(id, answer('fail'), answer('pass')) as any).synced;
+  await (c.ctl.handleSaveRecord(id, answer('pass'), answer('fail')) as any).synced;
+  assert.equal((fake.world.docs[`/inspections/${id}`] as any).answers.i1.value, 'pass');
+});

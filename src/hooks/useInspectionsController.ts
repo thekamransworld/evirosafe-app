@@ -35,7 +35,7 @@ export interface InspectionsController {
   handleCreateRecord: (content: Record<string, unknown>, status?: 'scheduled' | 'in_progress') => Promise<CreateOutcome>;
   handleRecordStep: (id: string, step: StepId, opts?: StepOptions) => Promise<StepOutcome>;
   /** Saves answers and findings. Decided at once from the copy held here; the write is queued and survives going offline. */
-  handleSaveRecord: (id: string, next: SaveNext) => SaveOutcome;
+  handleSaveRecord: (id: string, next: SaveNext, base?: SaveNext | null) => SaveOutcome;
   /** Every step of the record with whether this person may take it now, and the reason it is blocked. */
   stepsFor: (id: string) => StepOption[];
 }
@@ -99,11 +99,12 @@ export function useInspectionsController(d: InspectionsControllerDeps): Inspecti
     return r;
   }, [actor, orgUsers, toast]);
 
-  const handleSaveRecord = useCallback((id: string, next: SaveNext): SaveOutcome => {
+  const handleSaveRecord = useCallback((id: string, next: SaveNext, base?: SaveNext | null): SaveOutcome => {
     if (!actor) { toast.error(NOT_READY); return { ok: false, reason: NOT_READY }; }
     const rec = (inspectionList ?? []).find(r => r.id === id);
     if (!rec) { const reason = 'This record is not loaded. Refresh and try again.'; toast.error(reason); return { ok: false, reason }; }
-    const r = saveInspection({ doc: rec, actor, next });
+    // `base` is what the screen last wrote: the live copy here can be a moment behind it.
+    const r = saveInspection({ doc: base ? { ...rec, ...base } : rec, actor, next });
     if (r.ok === false) { toast.error(r.reason); return r; }
     // A queued write the server later refuses (someone cancelled the record meanwhile) must not vanish silently.
     void r.synced.then(ok => { if (!ok) toast.error('The server did not accept a saved answer. Refresh the record to see what is saved.'); });

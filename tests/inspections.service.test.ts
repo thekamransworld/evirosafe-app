@@ -10,7 +10,7 @@ import { fake } from './helpers/fakeFirestore';
 import { Ts } from './helpers/rulesSim';
 import { ITEMS, MIN, PEOPLE, T0, actorOf, answersOf, content, newInspWorld, type Person } from './helpers/inspectionFixtures';
 import {
-  createInspection, describeInspectionError, logInspectionError, performInspectionStep, saveInspection, subscribeInspections,
+  NOT_SYNCED, createInspection, describeInspectionError, logInspectionError, performInspectionStep, saveInspection, subscribeInspections,
 } from '../src/services/inspectionsService';
 import { LEGACY_MESSAGE } from '../src/lib/inspections/engine';
 import type { StepId } from '../src/lib/inspections/model';
@@ -386,4 +386,20 @@ test('describeInspectionError and logInspectionError: a plain sentence for the p
   const { errors } = await withErrors(async () => logInspectionError('x', { code: 'c', message: 'm' }, { a: 1 }));
   assert.deepEqual(errors[0], ['[INSPECTIONS] x failed', { code: 'c', message: 'm', a: 1 }]);
   assert.ok(ITEMS.length === 3);
+});
+
+test('steps: nothing is decided while this device holds writes the server does not have', async () => {
+  const id = await inProgress();
+  const saved = save(PEOPLE.conductor, id, { answers: answersOf('pass') });
+  assert.ok(saved.ok === true);
+  await (saved as any).synced;
+  fake.unsent = new Promise<void>(() => {});
+  try {
+    fake.uid = PEOPLE.conductor.uid;
+    tick();
+    const held = await performInspectionStep({ inspectionId: id, step: 'submit', actor: actorOf(PEOPLE.conductor), orgUsers, syncWaitMs: 10 });
+    assert.deepEqual(held, { ok: false, reason: NOT_SYNCED });
+    assert.equal(rec(id).status, 'in_progress');
+  } finally { fake.unsent = null; }
+  mustOk(await step(PEOPLE.conductor, id, 'submit'), 'submit once the writes are in');
 });

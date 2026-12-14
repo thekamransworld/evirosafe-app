@@ -20,7 +20,10 @@ export const fake = {
   lastDenied: null as null | { path: string; why: string },
   commits: 0,
   autoId: 0,
+  /** Set to a promise that has not settled to model writes the server does not have yet. */
+  unsent: null as Promise<void> | null,
 };
+export async function waitForPendingWrites(_db: unknown) { if (fake.unsent) await fake.unsent; }
 
 interface Ref { path: string; id: string; kind: 'doc' | 'col' }
 const docRef = (path: string): Ref => ({ path, id: path.split('/').pop() as string, kind: 'doc' });

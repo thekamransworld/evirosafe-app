@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Badge } from '../ui/Badge';
 import { useNow } from '../ptw/useNow';
 import { ymd } from '../../lib/actions/overdue';
 import { LEGACY_MESSAGE, isOverdue, normalizeStage, scoreInspection } from '../../lib/inspections/engine';
-import { ANSWER_LABEL, STAGE_HELP, kindOf, type AnswerValue } from '../../lib/inspections/model';
+import { ANSWER_LABEL, CONDUCTORS, STAGE_HELP, kindOf, type AnswerValue, type Role } from '../../lib/inspections/model';
+import { ConductPanel } from './ConductPanel';
 import { scoreText } from '../../lib/inspections/ui';
 import { KindBadge, ModalShell, RiskBadge, StageBadge, dueText, fmtDate, personName, safeHref } from './inspectionsUi';
 import { useInspections } from './InspectionsContext';
@@ -16,6 +17,7 @@ const ANSWER_COLOR: Record<string, 'green' | 'amber' | 'red' | 'gray'> = { pass:
 export const InspectionDetailModal: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
   const { actor, records, legacy, users, projects, step } = useInspections();
   const today = ymd(useNow(60_000));
+  const guard = useRef<(() => string) | null>(null);
   const record = [...records, ...legacy].find(r => r.id === id);
   if (!record) {
     return <ModalShell title="Record" onClose={onClose} testid="detail-modal"><p className="text-sm text-gray-600 dark:text-gray-400">This record is not available any more.</p></ModalShell>;
@@ -32,6 +34,19 @@ export const InspectionDetailModal: React.FC<{ id: string; onClose: () => void }
   const projectName = projects.find(p => p.id === record.project_id)?.name;
   const due = todo && record.due_date ? dueText(record.due_date, today) : null;
   const upgraded = record.legacy_id ? `Moved from the old system (record ${record.legacy_id}${(record as { legacy_status?: string }).legacy_status ? `, status "${(record as { legacy_status?: string }).legacy_status}"` : ''}).` : '';
+
+  const conducting = !!actor && !!record.number && stage === 'in_progress' && actor.id === record.conductor_id && CONDUCTORS[kind].includes(actor.role as Role);
+  // A step is taken on the server's copy, so anything still on this screen is written first.
+  const onStep: typeof step = async (...args) => {
+    const wait = guard.current?.();
+    return wait ? { ok: false, reason: wait } : step(...args);
+  };
+  const steps = actor && record.number ? (
+    <section aria-label="Next steps">
+      <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-2">Next steps</h4>
+      <InspectionStepBar record={record} actor={actor} users={users} onStep={onStep} />
+    </section>
+  ) : null;
 
   return (
     <ModalShell title={record.number || 'Older record'} onClose={onClose} testid="detail-modal" wide>
@@ -58,7 +73,7 @@ export const InspectionDetailModal: React.FC<{ id: string; onClose: () => void }
           {record.scope && <><dt className="text-gray-500 dark:text-gray-400">Scope</dt><dd className="text-gray-900 dark:text-white">{record.scope}</dd></>}
         </dl>
 
-        {record.number && items.length > 0 && (
+        {!conducting && record.number && items.length > 0 && (
           <div className="rounded-xl bg-gray-50 dark:bg-white/5 p-3 text-sm" data-testid="progress">
             {todo
               ? <p className="text-gray-800 dark:text-gray-200">Answered {score.items - score.unanswered} of {score.items} items.</p>
@@ -67,14 +82,10 @@ export const InspectionDetailModal: React.FC<{ id: string; onClose: () => void }
           </div>
         )}
 
-        {actor && record.number && (
-          <section aria-label="Next steps">
-            <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-2">Next steps</h4>
-            <InspectionStepBar record={record} actor={actor} users={users} onStep={step} />
-          </section>
-        )}
+        {conducting ? <ConductPanel key={record.id} record={record} guard={guard} /> : null}
+        {steps}
 
-        {items.length > 0 && (
+        {!conducting && items.length > 0 && (
           <section aria-label="Checklist">
             <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-2">Checklist ({items.length})</h4>
             <ul className="divide-y divide-gray-100 dark:divide-white/10" data-testid="items">
@@ -95,7 +106,7 @@ export const InspectionDetailModal: React.FC<{ id: string; onClose: () => void }
           </section>
         )}
 
-        {findings.length > 0 && (
+        {!conducting && findings.length > 0 && (
           <section aria-label="Findings">
             <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-2">Findings ({findings.length})</h4>
             <ul className="space-y-2" data-testid="findings">

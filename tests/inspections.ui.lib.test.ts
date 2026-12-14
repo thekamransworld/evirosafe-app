@@ -8,7 +8,9 @@ import { canCreate, validateNewInspection, type InspectionDoc } from '../src/lib
 import {
   NO_FILTERS, awaitingMe, buildCreateContent, conductorChoices, creatableKinds, filterRecords, itemsFromTemplate, matchesText, safeItemId,
   scoreText, sortRecords, stepNeedsForm, stepProblem, summarize, textOf, type CreateForm, type TemplateLite,
+  clearAnswer, editFinding, ownerChoices, removeFinding, saveText, setAnswer, setNote,
 } from '../src/lib/inspections/ui';
+import { REFUSED, createAutosave, type Draft } from '../src/lib/inspections/autosave';
 import { availableSteps } from '../src/lib/inspections/engine';
 
 const TODAY = '2026-11-10';
@@ -154,4 +156,110 @@ test('steps: which need a form, and what is missing from it in words', () => {
   assert.equal(stepNeedsForm(reassign), true);
   assert.equal(stepProblem(reassign, 'Covering for leave', '', ''), 'Choose the new conductor.');
   assert.equal(stepProblem(reassign, 'Covering for leave', '', 'rev'), '');
+});
+
+// ─── conducting ───────────────────────────────────────────────────────────
+
+const EMPTY: Draft = { answers: {}, findings: [] };
+let made = 0;
+const fid = () => `f${++made}`;
+const tick = () => new Promise(r => setImmediate(r));
+
+test('conducting: fail or partial opens one finding; an untouched one goes when not needed, a written one stays', () => {
+  const d = setAnswer(EMPTY, 'i1', 'fail', fid);
+  assert.equal(d.findings.length, 1);
+  assert.equal(d.findings[0].item_id, 'i1');
+  assert.equal(setAnswer(d, 'i1', 'fail', fid), d, 'a double tap changes nothing');
+  assert.equal(setAnswer(d, 'i1', 'partial', fid).findings.length, 1);
+  assert.equal(setAnswer(d, 'i1', 'pass', fid).findings.length, 0);
+  assert.equal(setAnswer(d, 'i1', 'na', fid).findings.length, 0);
+  assert.deepEqual(clearAnswer(d, 'i1'), EMPTY);
+  const written = editFinding(d, d.findings[0].id, { description: 'Loose cable' });
+  assert.equal(setAnswer(written, 'i1', 'pass', fid).findings.length, 1, 'what was written is never dropped silently');
+  assert.equal(clearAnswer(written, 'i1').findings.length, 1);
+  assert.equal(setNote(d, 'i1', 'by the door').answers.i1.note, 'by the door');
+  assert.equal(setNote(EMPTY, 'i1', 'x'), EMPTY, 'no note without an answer');
+});
+
+test('conducting: a finding with an action is locked; only active staff who can see the project can own one', () => {
+  const d: Draft = { answers: {}, findings: [{ id: 'f1', description: 'x', risk: 'Low', owner_id: 'a', due_date: '2026-12-01', action_id: 'a1', action_ref: 'ACT-1' }] };
+  assert.equal(editFinding(d, 'f1', { description: 'changed' }).findings[0].description, 'x');
+  assert.equal(removeFinding(d, 'f1').findings.length, 1);
+  const people = [
+    { id: 'a', role: 'WORKER', project_ids: ['p'] }, { id: 'b', role: 'WORKER', project_ids: ['q'] }, { id: 'c', role: 'CLIENT_VIEWER', project_ids: ['p'] },
+    { id: 'd', role: 'SUPERVISOR', status: 'suspended', project_ids: ['p'] }, { id: 'e', role: 'ADMIN' },
+  ];
+  assert.deepEqual(ownerChoices(people, 'p').map(u => u.id), ['a', 'e']);
+});
+
+test('conducting: the save line never claims more than is true', () => {
+  assert.equal(saveText('sending', '', true, true), 'Saved on this device, not on the server yet.');
+  assert.match(saveText('sending', '', false, true), /Not saved yet/);
+  assert.match(saveText('sending', '', false, false), /cannot keep answers/);
+  assert.match(saveText('typing', '', true, false), /kept on this device/);
+  assert.equal(saveText('saved', '', false, true), 'Saved.');
+  assert.equal(saveText('idle', '', true, true), '');
+  assert.match(saveText('failed', 'No.', true, false), /offline.*Not saved: No\./i);
+});
+
+function writes() {
+  const calls: Array<{ next: Draft; base: Draft | null }> = [];
+  const acks: Array<(ok: boolean) => void> = [];
+  const write = (next: Draft, base: Draft | null) => {
+    calls.push({ next, base });
+    return { ok: true as const, changed: true, synced: new Promise<boolean>(r => acks.push(r)) };
+  };
+  return { calls, acks, write };
+}
+
+test('autosave: a tap is written at once; typed text waits, and flush writes it once', () => {
+  const w = writes();
+  const s = createAutosave(EMPTY, w.write, () => {}, 60_000);
+  s.edit(d => setAnswer(d, 'i1', 'pass', fid));
+  assert.equal(w.calls.length, 1);
+  s.edit(d => setNote(d, 'i1', 'a'), true);
+  s.edit(d => setNote(d, 'i1', 'ab'), true);
+  assert.equal(w.calls.length, 1);
+  assert.equal(s.view().state, 'typing');
+  s.flush();
+  s.flush();
+  assert.equal(w.calls.length, 2);
+  assert.equal(w.calls[1].next.answers.i1.note, 'ab');
+});
+
+test('autosave: each write is compared with what this screen last wrote, so a quick change back is not lost', () => {
+  const w = writes();
+  const s = createAutosave(EMPTY, w.write, () => {});
+  s.edit(d => setAnswer(d, 'i1', 'pass', fid));
+  s.edit(d => setAnswer(d, 'i1', 'na', fid));
+  assert.equal(w.calls[0].base, EMPTY);
+  assert.equal(w.calls[1].base, w.calls[0].next);
+});
+
+test('autosave: saved only when the server has every write; a refusal is shown', async () => {
+  const w = writes();
+  const s = createAutosave(EMPTY, w.write, () => {});
+  s.edit(d => setAnswer(d, 'i1', 'pass', fid));
+  s.edit(d => setAnswer(d, 'i2', 'pass', fid));
+  w.acks[0](true);
+  await tick();
+  assert.equal(s.view().state, 'sending');
+  w.acks[1](true);
+  await tick();
+  assert.equal(s.view().state, 'saved');
+  s.edit(d => setAnswer(d, 'i3', 'pass', fid));
+  w.acks[2](false);
+  await tick();
+  assert.equal(s.view().state, 'failed');
+  assert.equal(s.view().problem, REFUSED);
+  s.edit(d => setAnswer(d, 'i3', 'na', fid));
+  assert.equal(w.calls[3].base, null, 'the database rolled back, so compare with the live copy');
+  const refused = createAutosave(EMPTY, () => ({ ok: false, reason: 'Only the conductor can record answers.' }), () => {});
+  refused.edit(d => setAnswer(d, 'i1', 'pass', fid));
+  assert.deepEqual([refused.view().state, refused.view().problem], ['failed', 'Only the conductor can record answers.']);
+});
+
+test('conducting: at the finding limit no more are added, so answers keep saving', () => {
+  const full: Draft = { answers: {}, findings: Array.from({ length: 100 }, (_, i) => ({ id: `x${i}`, description: '', risk: '', owner_id: '', due_date: '' })) };
+  assert.equal(setAnswer(full, 'i1', 'fail', fid).findings.length, 100);
 });

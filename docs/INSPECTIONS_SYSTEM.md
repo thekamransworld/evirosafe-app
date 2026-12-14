@@ -75,6 +75,8 @@ No pass or fail verdict is attached to a percentage: no threshold is built in.
 
 While a record is in progress its conductor, and nobody else (an administrator changes the conductor instead), records the `answers` and `findings`.
 Saving is a plain write of those fields: it needs no number and no transaction, so it works with no signal and syncs later.
+A tap is written at once and typed text after a short pause. A step waits until the server has this device's writes. The screen says "saved on this device" only when the browser can keep unsent writes through a reload. Photos need a connection.
+The opening and closing meeting records of the old screen are not carried over (decided 13 December 2026); the old records keep them.
 Each answer is written on its own path (`answers.<item>`), so two devices recording different answers do not overwrite each other.
 Submitting, reviewing and closing need a connection, because each reads the server copy first.
 A finding that already has an action is locked in the record: it cannot be changed or removed there. Change the action instead.
@@ -172,9 +174,8 @@ The move comes before step 4 because the new rules only let a record start empty
 
 ## Not built yet
 
-The decision layer, the write plans, the rules generator, the service (`src/services/inspectionsService.ts`), the controller (`src/hooks/useInspectionsController.ts`), the move of old records (`scripts/upgrade-inspections.mjs`) and the first screens (`src/components/inspections`: the list with its tabs and filters, creating a record, and a record with its next steps, each blocked step giving its reason) exist and are tested. The screens are dark behind the switch above. Still to build:
+The decision layer, the write plans, the rules generator, the service (`src/services/inspectionsService.ts`), the controller (`src/hooks/useInspectionsController.ts`), the move of old records (`scripts/upgrade-inspections.mjs`) and the screens (`src/components/inspections`: the list with its tabs and filters, creating a record, a record with its next steps, each blocked step giving its reason, and conducting it: answers, findings, photos and autosave) exist and are tested. None of the screens has been tried in a browser by the tests. The screens are dark behind the switch above. Still to build:
 
-- conducting a record on screen: answering items, writing findings, attaching photos, with autosave that works offline;
 - putting the generated rules and the three counters into `firestore.rules` (go-live, in the order above). Until then `inspections`, `audits`, `checklist_templates` and `checklist_runs` keep the interim role lock;
 - the template library with versions, and pointing the KPI, statistics, export and profile screens at the new records.
 
