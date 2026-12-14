@@ -403,3 +403,14 @@ test('steps: nothing is decided while this device holds writes the server does n
   } finally { fake.unsent = null; }
   mustOk(await step(PEOPLE.conductor, id, 'submit'), 'submit once the writes are in');
 });
+
+test('steps: a lone administrator (a new test project) can conduct, submit and close with a justification', async () => {
+  const r = await make({ conductor_id: 'adm', project_id: 'proj_1' }, { who: PEOPLE.admin });
+  mustOk(await step(PEOPLE.admin, r.id, 'start'), 'start');
+  const saved = save(PEOPLE.admin, r.id, { answers: { ...answersOf('pass'), i2: { value: 'fail' } }, findings: [finding('f1', 'i2', { owner_id: 'adm' })] });
+  assert.ok(saved.ok === true, saved.ok === false ? saved.reason : '');
+  await (saved as any).synced;
+  mustOk(await step(PEOPLE.admin, r.id, 'submit'), 'submit');
+  mustOk(await step(PEOPLE.admin, r.id, 'close', { justification: 'Only one account in the test project' }), 'close');
+  assert.equal(rec(r.id).status, 'closed');
+});

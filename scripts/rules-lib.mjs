@@ -168,7 +168,7 @@ export function buildCommonRules({ roles, notifications }, counters) {
  * @param models { shared: {roles, notifications}, ptw, actions } module exports
  */
 export function buildAllRules(models) {
-  const counters = [models.ptw.COUNTER, models.actions.COUNTER, models.incidents.COUNTER];
+  const counters = [models.ptw.COUNTER, models.actions.COUNTER, models.incidents.COUNTER, ...models.inspections.COUNTERS];
   const common = buildCommonRules(models.shared, counters);
   const ptw = buildPtwRules(models.ptw);
   const actions = buildActionsRules(models.actions);

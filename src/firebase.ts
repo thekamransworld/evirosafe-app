@@ -28,6 +28,9 @@ const firebaseConfig = {
 console.info(`[Firebase] Connected to project: ${firebaseConfig.projectId}`);
 
 // Initialize Firebase
+// `npm run dev:test` must never reach the real project, whatever the environment holds.
+if (import.meta.env.MODE === 'devtest' && firebaseConfig.projectId === 'evirosafe-auth') throw new Error('dev:test is pointing at the real project.');
+
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 const db = getFirestore(app);

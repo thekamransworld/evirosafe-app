@@ -6,15 +6,8 @@ import { World } from './rulesSim';
 import { allRules } from './allRules';
 import { mk, resolver, T0, DAY, H, MIN } from './ptwFixtures';
 // @ts-ignore (plain .mjs, no types)
-import { buildCommonRules } from '../../scripts/rules-lib.mjs';
-// @ts-ignore
 import { buildInspectionsRules } from '../../scripts/inspections-rules-lib.mjs';
-import * as ptw from '../../src/lib/ptw/model';
-import * as actions from '../../src/lib/actions/model';
-import * as incidents from '../../src/lib/incidents/model';
 import * as inspections from '../../src/lib/inspections/model';
-import * as roles from '../../src/lib/shared/roles';
-import * as notifications from '../../src/lib/shared/notifications';
 import { prepareTransition, scoreInspection, validateNewInspection, validateSave, type StepFields } from '../../src/lib/inspections/engine';
 import { buildNewInspection, planSaveWrite, planTransitionWrite } from '../../src/lib/inspections/writes';
 import { counterDocId, type Kind, type StepId } from '../../src/lib/inspections/model';
@@ -25,14 +18,12 @@ export { resolver, T0, DAY, H, MIN, mk };
 export interface Clock { now: number }
 export type Person = ReturnType<typeof mk>;
 
-// ─── the rules: every generated section, with the three new counters, and the INSPECTIONS block ────────────
+// ─── the rules: every generated section (COMMON has the three counters) and the INSPECTIONS block ───────────
 
-const common = buildCommonRules({ roles, notifications }, [ptw.COUNTER, actions.COUNTER, incidents.COUNTER, ...inspections.COUNTERS]);
-const others = allRules.blocks.filter(b => b.key !== 'COMMON');
 const insp = buildInspectionsRules(inspections);
 export const inspRules = {
-  functions: [common.functions, ...others.map(b => b.functions), insp.functions].join('\n'),
-  matches: [...common.matches, ...others.flatMap(b => b.matches), ...insp.matches] as any[],
+  functions: [allRules.functions, insp.functions].join('\n'),
+  matches: [...allRules.matches, ...insp.matches] as any[],
   text: insp.text as string,
   block: insp as { functions: string; matches: any[]; text: string },
 };

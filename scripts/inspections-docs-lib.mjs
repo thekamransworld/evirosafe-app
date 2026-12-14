@@ -168,7 +168,7 @@ export function buildInspectionsDoc(m) {
     '',
     '## Go-live order',
     '',
-    '1. Deploy the rules that add the three counters (`ins`, `aud`, `chk`) to the common section. No client change.',
+    '1. Deploy `firestore.rules`: the three counters (`ins`, `aud`, `chk`) are already in its common section. No client change. (To try the screens before go-live, use a test project: docs/DEV_TEST.md.)',
     '2. Run the move: the dry run, read its report, then `--apply`.',
     '3. Check the copies: the counts, a few records, the list.',
     '4. Deploy the generated inspections rules (the interim lock for `inspections` comes out) and the new screens together: set `INSPECTIONS_V2_ENABLED` to true in `src/lib/inspections/flag.ts`. While it is false the app shows the old Inspections screen and none of the new system runs.',

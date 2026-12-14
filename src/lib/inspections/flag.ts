@@ -1,7 +1,7 @@
 /**
- * The numbered inspections system (src/components/inspections, src/services/inspectionsService.ts) is built and tested but
- * DARK: while this is false the app shows the old Inspections screen and nothing of the new system runs. It is switched on at
- * go-live, together with the rules (docs/INSPECTIONS_SYSTEM.md, "Go-live order"). Turning it on without the rules makes every
- * save fail, because the counters for the three kinds are not in the deployed rules yet.
+ * The numbered inspections system (src/components/inspections, src/services/inspectionsService.ts) is DARK in the live app:
+ * the old Inspections screen is shown and nothing of the new system runs. It is switched on at go-live, together with the
+ * rules and the move of old records (docs/INSPECTIONS_SYSTEM.md, "Go-live order"): change `false` below to `true`.
+ * `npm run dev:test` turns it on against a separate test project only (docs/DEV_TEST.md).
  */
-export const INSPECTIONS_V2_ENABLED = false;
+export const INSPECTIONS_V2_ENABLED = false || import.meta.env.MODE === 'devtest';

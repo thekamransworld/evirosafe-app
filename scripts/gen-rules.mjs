@@ -33,6 +33,7 @@ const models = {
   ptw: await load('src/lib/ptw/model.ts', 'ptw'),
   actions: await load('src/lib/actions/model.ts', 'actions'),
   incidents: await load('src/lib/incidents/model.ts', 'incidents'),
+  inspections: await load('src/lib/inspections/model.ts', 'inspections'),
 };
 const { blocks } = buildAllRules(models);
 

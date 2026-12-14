@@ -5,9 +5,9 @@
 // do it: you cannot review or close your own inspection) is turned into rules here, so the client and the database
 // cannot disagree. Pure functions only: no file access, so the tests can call this directly.
 //
-// NOT IN firestore.rules YET. The old screens still write the old shape, so this block (and the three counters in
-// COMMON) is spliced in at go-live, together with the new screens. Until then tests/inspections.rules.sim.test.ts
-// runs the generated text through the in-repo rules interpreter.
+// The counters of the three kinds are in COMMON (scripts/rules-lib.mjs). This block is NOT IN firestore.rules YET: the old
+// screens still write the old shape, so it is spliced in at go-live with the new screens. Until then the tests run the
+// generated text through the in-repo rules interpreter, and `npm run dev:rules` deploys it to a test project only.
 
 const q = s => `'${s}'`;
 const L = a => `[${a.map(q).join(', ')}]`;

@@ -42,7 +42,7 @@ SUITES.incidents = [
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test'];
-SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test'];
+SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test'];
 SUITES.identity = ['identity.rules.sim.test'];
 SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity];
 const suite = process.argv[2] ?? 'all';
@@ -78,6 +78,7 @@ await build({
   format: 'esm',
   logLevel: 'error',
   define: { 'import.meta.env': '{}' },
+  external: ['jsdom'],
   jsx: 'automatic',
   // react-dom/server is CommonJS and requires Node built-ins; give the ES-module bundle a `require`.
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },

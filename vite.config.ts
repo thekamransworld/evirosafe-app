@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+// @ts-ignore (plain .mjs, no types)
+import { devProject } from './scripts/devtest-lib.mjs';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // `npm run dev:test`: settings come only from devtest/.env.local, so the real project's .env cannot fill a gap.
+  const testing = mode === 'devtest';
+  if (testing) devProject('.');
+  return {
+  envDir: testing ? 'devtest' : undefined,
   plugins: [
     react(),
     VitePWA({
@@ -59,4 +66,5 @@ export default defineConfig({
       }
     }
   }
+};
 });

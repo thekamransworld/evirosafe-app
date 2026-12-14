@@ -467,3 +467,13 @@ test('the screens offer exactly what the database accepts: canGrantRole and canM
   assert.equal(canGrantRole(null, 'WORKER'), false, 'no role');
   assert.equal(canGrantRole(undefined, 'WORKER'), false, 'no role (undefined)');
 });
+
+test('a hand-made invite for the first administrator of an empty test project (docs/DEV_TEST.md) can be activated', () => {
+  const w = newWorld();
+  const invite = { email: 'admin@dev.test', org_id: 'org_dev', role: 'ADMIN', status: 'invited' };
+  w.account('uid-dev', { email: invite.email });
+  w.seed('/users/dev_admin', { ...invite });
+  // The two writes the sign-up screen makes.
+  must(w, 'uid-dev', putUser('dev_admin', { ...invite, status: 'active', auth_uid: 'uid-dev', name: 'Dev Admin' }), 'activate');
+  must(w, 'uid-dev', putPtr('uid-dev', { docId: 'dev_admin', org_id: 'org_dev', role: 'ADMIN', project_ids: [] }), 'pointer');
+});

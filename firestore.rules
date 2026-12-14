@@ -625,6 +625,12 @@ service cloud.firestore {
         ? role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER', 'SUPERVISOR', 'INSPECTOR', 'CUSTOM_SITE_LEAD']
         : counterId == 'inc_' + d.org_id + '_' + string(d.year)
         ? role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER', 'SUPERVISOR', 'INSPECTOR', 'WORKER', 'CUSTOM_SITE_LEAD']
+        : counterId == 'ins_' + d.org_id + '_' + string(d.year)
+        ? role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER', 'SUPERVISOR', 'INSPECTOR', 'CUSTOM_SITE_LEAD']
+        : counterId == 'aud_' + d.org_id + '_' + string(d.year)
+        ? role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER', 'SUPERVISOR', 'INSPECTOR', 'CUSTOM_SITE_LEAD']
+        : counterId == 'chk_' + d.org_id + '_' + string(d.year)
+        ? role in ['ADMIN', 'ORG_ADMIN', 'HSE_MANAGER', 'HSE_OFFICER', 'SUPERVISOR', 'INSPECTOR', 'WORKER', 'CUSTOM_SITE_LEAD']
         : false;
     }
 
