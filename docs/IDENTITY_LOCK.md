@@ -16,9 +16,13 @@ The `users` record is the truth. Only an administrator writes its role, organisa
 | Platform ADMIN | the same in every organisation |
 | The ADMIN role | given, taken away, or its holder's record or pointer changed, only by a platform ADMIN. An ORG_ADMIN cannot make one. |
 
+## Verified email
+
+Anyone can sign up with any address, so an address the account has not verified proves nothing. Claiming an invite, linking an old record that was never linked to an account, and reading an invite by email all need `request.auth.token.email_verified == true` (`userIsAccount`, and the read rule of `users`). A person whose record already names their account (`auth_uid`) needs no verification: nobody who signed up before this change is locked out, verified or not (a test proves it for every role). Google accounts arrive verified.
+
 ## What the app does
 
-No flow changed. Sign-up creates the account, finds the invite by email, activates the record (status, auth_uid, name) and writes the pointer, in that order. Inviting is `handleInviteUser`. A role or project change is `handleUpdateUser`: the record, then the pointer. Removing a person is `handleDeleteUser`: the record, then the pointer.
+Sign-up (`startActivation` in `src/services/accountService.ts`) creates the account and Firebase emails a verification link. Until the person has opened it, the app shows `VerifyEmailScreen` instead of the app (everybody who already has a pointer, or a record that names their account, skips this). Then `claimInvite` finds the invite by email, activates the record (status, auth_uid, name) and writes the pointer, in that order; the app reloads once so the data providers see the new pointer. A person linked before records named their account is found through their pointer (`AuthSync`). Inviting is `handleInviteUser`. A role or project change is `handleUpdateUser`: the record, then the pointer.
 
 Before this lock an administrator's pointer write (and the pointer delete on removal) was refused, because only the owner could write a pointer. A role change updated the record but not the pointer, and the app reported a failure. Now it works and takes effect at once.
 
@@ -26,7 +30,8 @@ Before this lock an administrator's pointer write (and the pointer delete on rem
 
 ## Not covered
 
-- Sign-up does not verify the email: the invite goes to whoever signs up first with the invited address. Fix: require a verified email at the claim.
+- Verification emails go to whatever address is typed on the activation screen, sent by Firebase from its own address under its own limits. Someone can make Firebase mail an address they do not own. An uninvited person who verifies keeps an unlinked Firebase account (harmless; "Wrong address? Start over" deletes it).
+- Reading an invite by email relies on Firestore ignoring the error from the first clause of the read rule (invites carry no `auth_uid`). It worked that way before; the in-repo interpreter does not model it, so the test reads an invite that says `auth_uid: null`.
 - Pointers written before this change are not re-checked. A person whose pointer differs from their record keeps the pointer's powers until it is rewritten. Administrators cannot read pointers, so drift cannot be listed from the app.
 - People removed before this change still have their pointer (the old rule refused the administrator's delete), and their Firebase Auth account can still sign in, so they keep their old role. In the console, delete each `users_by_uid` document whose `docId` has no `users` record.
 - An administrator can still make a mistake (the wrong role); the lock stops people granting themselves.
@@ -34,11 +39,17 @@ Before this lock an administrator's pointer write (and the pointer delete on rem
 
 ## Roll out
 
-Rules only: `firebase deploy --only firestore:rules`. The two screen changes are optional and safe in either order. Live checks:
+**Order matters: the screens first, then the rules.** With the new rules and the old screens, a new invitee could not activate (the old sign-up claims before the address is verified). With the new screens and the old rules, everything works.
 
-1. Sign in as yourself: the app loads and People lists everyone.
-2. Invite a test worker, sign up in a private window: the app loads for them.
-3. Change that person's role: no "Failed to save changes" toast; after they reload, the new role applies.
-4. Remove them: the record and the pointer are both gone (check the console).
+1. Push the client (Vercel deploys). Reload the installed app once so it does not run the old screens from its cache.
+2. Deploy the rules: `firebase deploy --only firestore:rules`.
 
-Roll back: restore the previous `firestore.rules` (`git checkout`) and deploy again.
+Live checks, with a mailbox you can read (a plus address of your own works):
+
+1. Sign in as yourself: the app loads and People lists everyone. Nothing about verification is asked of you.
+2. Invite a test worker with that address and activate it in a private window: the verify screen appears and the email arrives. Open the link, return to the app: it continues and loads.
+3. Activate with an address that was never invited: after verifying, "No invitation for this email".
+4. Change that person's role: no "Failed to save changes" toast; after they reload, the new role applies.
+5. Remove them: the record and the pointer are both gone (check the console).
+
+Roll back: restore the previous `firestore.rules` (`git checkout`) and deploy again. The new screens work with either rules.

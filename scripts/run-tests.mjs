@@ -37,14 +37,15 @@ const SUITES = {
     'actions.ui.test', 'actions.migrate.test', 'shared.rules.test', 'shared.notifications.test',
   ],
 };
+SUITES.deps = ['dependencies.test'];
 SUITES.incidents = [
   'incidents.lib.test', 'incidents.rules.sim.test', 'incidents.service.test', 'incidents.ui.test', 'incidents.migrate.test', 'incidents.pdf.test',
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test'];
 SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test'];
-SUITES.identity = ['identity.rules.sim.test'];
-SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity];
+SUITES.identity = ['identity.rules.sim.test', 'identity.claim.test', 'identity.ui.test'];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity, ...SUITES.deps];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];

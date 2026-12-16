@@ -104,6 +104,10 @@ function commit(queue: Queued[]) {
 
 /** A plain write (what an offline save uses): judged by the rules like any other, applied at once. */
 export async function updateDoc(ref: Ref, data: any) { commit([{ kind: 'update', ref, data }]); }
+/** A plain write of a whole document, judged by the rules like any other. */
+export async function setDoc(ref: Ref, data: any, opts?: { merge?: boolean }) { commit([{ kind: 'set', ref, data, merge: opts?.merge }]); }
+/** A plain read of one document. */
+export async function getDoc(r: Ref) { return getDocFromServer(r); }
 
 export function writeBatch(_db: unknown) {
   const queue: Queued[] = [];

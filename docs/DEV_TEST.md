@@ -28,21 +28,22 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 ```
 
-6. Send the rules to the test project: `npm run dev:rules`
+6. Send the rules and the database indexes to the test project: `npm run dev:rules`. The indexes take a few minutes to
+   build; until then some lists (notifications, the activity log) show errors.
 7. Make the first administrator by hand. In Firestore Database: Start collection, collection ID `users`, document ID
    `dev_admin`, then four fields, all of type string:
 
 | Field | Value |
 | --- | --- |
-| email | admin@dev.test |
+| email | an address you can read mail at (a plus address of your own mailbox works) |
 | org_id | org_dev |
 | role | ADMIN |
 | status | invited |
 
 ## Each time
 
-Run `npm run dev:test` and open http://localhost:5174. The first time, choose **Activate your account**, use
-admin@dev.test with any password of 6 or more characters, then sign in.
+Run `npm run dev:test` and open http://localhost:5174. The first time, choose **Activate your account**, use the address
+from step 7 with any password of 6 or more characters. Firebase emails you a link: open it, come back, and the app continues.
 
 The test project is empty, so the app shows its built-in demo organisation name, projects and checklists. That is expected.
 
@@ -52,13 +53,15 @@ The test project is empty, so the app shows its built-in demo organisation name,
   (closing your own record as administrator asks for a justification).
 - On a phone on the same Wi-Fi: run `npm run dev:test -- --host` and open the "Network" address it prints (allow it in
   Windows Firewall). Turn on airplane mode, answer two items, turn it off: the line under the score should end at "Saved."
-  Keep the page open meanwhile: over plain http the phone does not keep a copy of the app.
+  Keep the page open meanwhile: over plain http the phone does not keep a copy of the app. Use `--host` only on a network
+  you trust and stop the server afterwards: the Vite dev server you have now has a known hole that can leak your Windows
+  login hash while it runs (`npm audit`: launch-editor), fixed only in a newer Vite.
 - Sideways and long text, dark mode, a checklist with many items.
 
 ## Good to know
 
 - Photos still upload to your real Cloudinary account. Delete test photos there.
 - Do not stop at the administrator, who is exempt from the project limits. Add a `users` document `dev_reviewer`
-  (email reviewer@dev.test, org_id org_dev, role HSE_MANAGER, status invited, and `project_ids` of type **array** holding
+  (an email you can read, org_id org_dev, role HSE_MANAGER, status invited, and `project_ids` of type **array** holding
   the one string `proj_1`), activate it in a private window, and review a record you created in the first demo project.
 - If `npm run dev:rules` reports an error, send it to Claude: it is the first time these rules meet Google's compiler.

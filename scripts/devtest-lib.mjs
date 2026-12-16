@@ -30,6 +30,9 @@ export function devProject(root) {
   return checkDevEnv(text);
 }
 
+/** The test project's firebase.json: the same Firestore files as the real one, so queries that need an index have it. */
+export const DEV_FIREBASE = { firestore: { rules: 'firestore.rules', indexes: 'firestore.indexes.json' } };
+
 const INTERIM = '    match /inspections/{docId} {';
 /** firestore.rules with the go-live inspections section in place of the interim lock. */
 export function devRules(rulesText, section) {

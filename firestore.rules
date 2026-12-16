@@ -72,11 +72,13 @@ service cloud.firestore {
         && ptr.get('project_ids', []) == u.get('project_ids', []);
     }
 
-    // The record is this account's: it names the account (auth_uid), or it was never linked and carries the caller's own
-    // email (the invited person claiming the invite at sign-up, or an old account being linked for the first time).
+    // The record is this account's: it names the account (auth_uid), or it was never linked and carries an email address
+    // this account has VERIFIED (the invited person claiming the invite, or an old account being linked for the first
+    // time). An unverified address proves nothing: anyone can sign up with any address.
     function userIsAccount(uid, u) {
       return u.get('auth_uid', null) == uid
-        || (u.get('auth_uid', null) == null && u.get('email', null) == request.auth.token.email);
+        || (u.get('auth_uid', null) == null && u.get('email', null) == request.auth.token.email
+            && request.auth.token.email_verified == true);
     }
 
     // May an administrator touch the pointer `p`? Their own organisation's only, and a platform ADMIN's by a platform ADMIN only.
@@ -133,7 +135,7 @@ service cloud.firestore {
       // a query filtered on auth_uid, no matter how it's combined with OR.
       allow read: if isSignedIn() && (
         resource.data.auth_uid == request.auth.uid ||
-        resource.data.email == request.auth.token.email ||
+        (resource.data.email == request.auth.token.email && request.auth.token.email_verified == true) ||
         isOrgScoped(resource.data)
       );
       // An invite: made by an administrator of the organisation (the platform ADMIN may invite into any), not yet linked
@@ -145,7 +147,7 @@ service cloud.firestore {
       // Nobody moves a record to another organisation. A person changes their own profile fields or claims their own
       // invite; an administrator changes anyone's record in their organisation (adminChangesUser has the limits).
       allow update: if isSignedIn() && request.resource.data.org_id == resource.data.org_id && (
-        (resource.data.email == request.auth.token.email
+        (userIsAccount(request.auth.uid, resource.data)
           && (selfChangesOnlyProfile(resource.data, request.resource.data) || selfActivates(resource.data, request.resource.data)))
         || (isAdmin() && isOrgScoped(resource.data) && adminChangesUser(resource.data, request.resource.data))
       );

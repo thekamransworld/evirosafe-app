@@ -177,7 +177,7 @@ export const LoginScreen: React.FC = () => {
               {mode === 'signin' ? 'Sign in to EviroSafe' : 'Activate your account'}
             </h2>
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {mode === 'signin' ? 'Enter your credentials to access the platform' : 'Use the email address your admin invited — this sets your password.'}
+              {mode === 'signin' ? 'Enter your credentials to access the platform' : 'Use the email address your admin invited. This sets your password; we then email you a link to verify the address.'}
             </p>
           </div>
 

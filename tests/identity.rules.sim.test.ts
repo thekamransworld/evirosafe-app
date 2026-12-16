@@ -6,73 +6,11 @@
 // is modelled with World.account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { World, type Op } from './helpers/rulesSim';
 import { rules } from './helpers/ptwFixtures';
 import { canGrantRole, canManageUserRecord } from '../src/lib/identity';
 
-const REAL = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
-const IDENTITY = ['users_by_uid', 'users', 'organizations'] as const;
-
-// ─── reading the real text ─────────────────────────────────────────────────
-
-function bodyAfter(text: string, open: number): { body: string; end: number } {
-  let depth = 1;
-  let i = open;
-  while (i < text.length && depth > 0) { const c = text[i++]; if (c === '{') depth++; else if (c === '}') depth--; }
-  return { body: text.slice(open, i - 1), end: i };
-}
-function blocksOf(coll: string): Array<{ at: number; wild: string; body: string }> {
-  const out: Array<{ at: number; wild: string; body: string }> = [];
-  const re = new RegExp(`match /${coll}/\\{(\\w+)\\}\\s*\\{`, 'g');
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(REAL))) out.push({ at: m.index, wild: m[1], body: bodyAfter(REAL, m.index + m[0].length).body });
-  return out;
-}
-function generatedRanges(): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  const re = /\/\/ >>> (\w+):/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(REAL))) {
-    const end = REAL.indexOf(`// <<< ${m[1]}`, m.index);
-    assert.ok(end > 0, `the generated section ${m[1]} has no end marker`);
-    out.push([m.index, end]);
-  }
-  return out;
-}
-function functionText(name: string): string {
-  const m = new RegExp(`function ${name}\\([^)]*\\)\\s*\\{`).exec(REAL);
-  assert.ok(m, `function ${name} is missing from firestore.rules`);
-  return REAL.slice(m.index, bodyAfter(REAL, m.index + m[0].length).end);
-}
-function parseMatch(coll: string): { path: string; allows: Array<{ ops: string[]; expr: string }> } {
-  const found = blocksOf(coll);
-  assert.equal(found.length, 1, `${coll}: expected one match block in firestore.rules, found ${found.length}`);
-  const allows: Array<{ ops: string[]; expr: string }> = [];
-  for (const stmt of found[0].body.replace(/\/\/[^\n]*/g, '').split(';')) {
-    if (!stmt.trim()) continue;
-    const m = /^\s*allow\s+([a-z, ]+?)\s*:\s*if\s+([\s\S]+?)\s*$/.exec(stmt);
-    assert.ok(m, `${coll}: cannot read the statement "${stmt.trim()}"`);
-    const ops: string[] = [];
-    for (const o of (m as RegExpExecArray)[1].split(',').map(s => s.trim())) { if (o === 'write') ops.push('create', 'update', 'delete'); else ops.push(o); }
-    allows.push({ ops, expr: (m as RegExpExecArray)[2].replace(/\s+/g, ' ') });
-  }
-  return { path: `/${coll}/{${found[0].wild}}`, allows };
-}
-
-// The helpers come from the REAL text, so they cannot drift. The one exception is the exists() guard in isOrgScoped, which the
-// interpreter cannot run: it is removed from the real function, and the test fails if that line is not exactly what it expects.
-const EXISTS_GUARD = 'exists(/databases/$(database)/documents/users_by_uid/$(request.auth.uid)) &&';
-const ORG_SCOPED = (() => {
-  const t = functionText('isOrgScoped');
-  assert.equal(t.split(EXISTS_GUARD).length, 2, 'isOrgScoped no longer has the exists() guard this test removes');
-  return t.replace(EXISTS_GUARD, '');
-})();
-const FUNCS = rules.functions + '\n'
-  + ['myOrgId', 'myRole', 'isAdmin', 'userOf', 'ptrCopiesUser', 'userIsAccount', 'adminMayTouchPointer', 'selfChangesOnlyProfile', 'selfActivates', 'adminChangesUser']
-    .map(functionText).join('\n') + '\n' + ORG_SCOPED;
-const MATCHES = IDENTITY.map(parseMatch);
+import { FUNCS, IDENTITY, MATCHES, REAL, blocksOf, functionText, generatedRanges, parseMatch } from './helpers/identityRules';
 
 // ─── people, records, writes ───────────────────────────────────────────────
 
@@ -93,19 +31,20 @@ const INVITED = { id: 'u-invited', org_id: ORG, email: 'invited@example.test', n
 
 function newWorld(): World {
   const w = new World(FUNCS, [...rules.matches, ...MATCHES]);
-  for (const r of ROLES) { w.account(uidOf(r), { email: emailOf(r) }); w.pointer(uidOf(r), ptr(r) as any); w.seed(`/users/${docOf(r)}`, rec(r)); }
+  // Everyone already linked to a record signed up before verification existed: their address is NOT verified.
+  for (const r of ROLES) { w.account(uidOf(r), { email: emailOf(r), email_verified: false }); w.pointer(uidOf(r), ptr(r) as any); w.seed(`/users/${docOf(r)}`, rec(r)); }
   // The other organisation: an administrator and a worker.
   for (const r of ['ORG_ADMIN', 'WORKER']) {
     const uid = `uid-o2-${r}`;
     const id = `u-o2-${r}`;
     const email = `o2-${r.toLowerCase()}@example.test`;
-    w.account(uid, { email });
+    w.account(uid, { email, email_verified: false });
     w.pointer(uid, { docId: id, org_id: OTHER, role: r, project_ids: ['projB'] });
     w.seed(`/users/${id}`, rec(r, { id, org_id: OTHER, email, auth_uid: uid, project_ids: ['projB'] }));
   }
   // An invited person: a record and no account yet; and the new account that is about to claim it, with no pointer yet.
   w.seed('/users/u-invited', { ...INVITED });
-  w.account('uid-new', { email: INVITED.email });
+  w.account('uid-new', { email: INVITED.email, email_verified: true });
   w.seed(`/organizations/${ORG}`, { id: ORG, name: 'One', status: 'active' });
   w.seed(`/organizations/${OTHER}`, { id: OTHER, name: 'Two', status: 'active' });
   return w;
@@ -197,7 +136,7 @@ test('a new account cannot forge its pointer, and cannot point at somebody else\
   assert.equal(accepts(w, 'uid-new', putPtr('uid-new', { docId: 'u-linked-elsewhere', org_id: ORG, role: 'HSE_MANAGER', project_ids: ['proj'] })), false, 'a record linked to another account that carries my email');
   // A pointer must name an organisation, even when the record names none.
   w.seed('/users/u-noorg', { id: 'u-noorg', email: 'noorg@example.test', name: 'No Org', role: 'WORKER', status: 'invited', project_ids: [] });
-  w.account('uid-noorg', { email: 'noorg@example.test' });
+  w.account('uid-noorg', { email: 'noorg@example.test', email_verified: true });
   assert.equal(accepts(w, 'uid-noorg', putPtr('uid-noorg', { docId: 'u-noorg', role: 'WORKER', project_ids: [] })), false, 'a pointer that names no organisation');
   assert.equal(accepts(w, 'uid-new', putPtr(uidOf('WORKER'), ptr('WORKER', { project_ids: ['proj'] }))), false, 'writing somebody else\'s pointer, even as an exact copy');
   assert.equal(accepts(w, 'uid-new', putPtr('uid-ghost', honest)), false, 'a pointer for an account that is not yours');
@@ -273,7 +212,7 @@ test('sign-up: the invited person activates the record and writes the pointer, e
   assert.equal(accepts(fresh, 'uid-new', claim({ status: 'invited' })), false, 'not becoming active');
   assert.equal(accepts(fresh, 'uid-new', claim({}, 'uid-someone-else')), false, 'linking the record to another account');
   // Somebody with another email cannot claim it, with or without an account of their own.
-  fresh.account('uid-intruder', { email: 'intruder@example.test' });
+  fresh.account('uid-intruder', { email: 'intruder@example.test', email_verified: true });
   assert.equal(accepts(fresh, 'uid-intruder', claim({}, 'uid-intruder')), false, 'a different email');
   assert.equal(accepts(fresh, uidOf('WORKER'), claim({}, uidOf('WORKER'))), false, 'an existing worker of the organisation');
   // Claimed once, never again; a record that was switched off cannot be claimed.
@@ -294,14 +233,14 @@ test('sign-up: the invited person activates the record and writes the pointer, e
 test('the pointer of an account activated before pointers existed is written from its record: unlinked or linked, by the owner only', () => {
   const w = newWorld();
   w.seed('/users/u-legacy', { id: 'u-legacy', org_id: ORG, email: 'legacy@example.test', name: 'Legacy', role: 'INSPECTOR', status: 'active', project_ids: ['proj'] });
-  w.account('uid-legacy', { email: 'legacy@example.test' });
+  w.account('uid-legacy', { email: 'legacy@example.test', email_verified: true });
   const copy = { docId: 'u-legacy', org_id: ORG, role: 'INSPECTOR', project_ids: ['proj'] };
   assert.equal(accepts(w, 'uid-legacy', putPtr('uid-legacy', copy)), true, 'unlinked record, own email');
   assert.equal(accepts(w, 'uid-legacy', putPtr('uid-legacy', { ...copy, role: 'ADMIN' })), false, 'the same, forging the role');
   // Old pointers have no project_ids at all; filling them in is an exact copy of a record that has none.
   const w2 = newWorld();
   w2.seed('/users/u-legacy', { id: 'u-legacy', org_id: ORG, email: 'legacy@example.test', name: 'Legacy', role: 'INSPECTOR', status: 'active', auth_uid: 'uid-legacy' });
-  w2.account('uid-legacy', { email: 'legacy@example.test' });
+  w2.account('uid-legacy', { email: 'legacy@example.test', email_verified: false }); // linked by uid: no verification needed
   w2.pointer('uid-legacy', { docId: 'u-legacy', org_id: ORG, role: 'INSPECTOR' });
   assert.equal(accepts(w2, 'uid-legacy', putPtr('uid-legacy', { docId: 'u-legacy', org_id: ORG, role: 'INSPECTOR', project_ids: [] })), true, 'a record with no projects, the backfill');
   assert.equal(accepts(w2, 'uid-legacy', putPtr('uid-legacy', { docId: 'u-legacy', org_id: ORG, role: 'INSPECTOR', project_ids: ['proj'] })), false, 'the backfill adding a project the record does not have');
@@ -439,7 +378,7 @@ test('the honest life of an account: invite, claim, promote, remove, each as the
   const admin = uidOf('ORG_ADMIN');
   const invite = { id: 'u-hire', org_id: ORG, email: 'hire@example.test', name: 'Hire', role: 'WORKER', status: 'invited', project_ids: ['proj'] };
   must(w, admin, putUser('u-hire', invite), 'the administrator invites a worker');
-  w.account('uid-hire', { email: 'hire@example.test' });
+  w.account('uid-hire', { email: 'hire@example.test', email_verified: true });
   must(w, 'uid-hire', { kind: 'update', path: '/users/u-hire', data: { ...invite, status: 'active', auth_uid: 'uid-hire', name: 'Hire' } }, 'the worker claims the invite');
   must(w, 'uid-hire', putPtr('uid-hire', { docId: 'u-hire', org_id: ORG, role: 'WORKER', project_ids: ['proj'] }), 'the worker writes the pointer');
   const active = { ...invite, status: 'active', auth_uid: 'uid-hire' };
@@ -468,12 +407,42 @@ test('the screens offer exactly what the database accepts: canGrantRole and canM
   assert.equal(canGrantRole(undefined, 'WORKER'), false, 'no role (undefined)');
 });
 
-test('a hand-made invite for the first administrator of an empty test project (docs/DEV_TEST.md) can be activated', () => {
+test('a hand-made invite for the first administrator of an empty test project (docs/DEV_TEST.md) can be activated, once the address is verified', () => {
   const w = newWorld();
   const invite = { email: 'admin@dev.test', org_id: 'org_dev', role: 'ADMIN', status: 'invited' };
-  w.account('uid-dev', { email: invite.email });
+  w.account('uid-dev', { email: invite.email, email_verified: true });
   w.seed('/users/dev_admin', { ...invite });
   // The two writes the sign-up screen makes.
   must(w, 'uid-dev', putUser('dev_admin', { ...invite, status: 'active', auth_uid: 'uid-dev', name: 'Dev Admin' }), 'activate');
   must(w, 'uid-dev', putPtr('uid-dev', { docId: 'dev_admin', org_id: 'org_dev', role: 'ADMIN', project_ids: [] }), 'pointer');
+});
+
+test('an unverified email proves nothing: no claim, no pointer, no reading the invite (anyone can sign up with any address)', () => {
+  const w = newWorld();
+  // The interpreter fails an OR whose left side reads a field the record lacks; Firestore does not (invites have never carried
+  // auth_uid and were read by email before). So the reading check uses a copy of the invite that says auth_uid: null.
+  w.seed('/users/u-invited-null', { ...INVITED, id: 'u-invited-null', auth_uid: null });
+  w.seed('/users/u-old', { id: 'u-old', org_id: ORG, email: 'old@example.test', name: 'Old', role: 'INSPECTOR', status: 'active', project_ids: ['proj'] });
+  const claim = (uid: string) => ({ kind: 'update', path: '/users/u-invited', data: { ...INVITED, status: 'active', auth_uid: uid, name: 'Someone' } }) as Op;
+  const inviteCopy = { docId: 'u-invited', org_id: ORG, role: 'SUPERVISOR', project_ids: ['proj'] };
+  const oldCopy = { docId: 'u-old', org_id: ORG, role: 'INSPECTOR', project_ids: ['proj'] };
+  for (const [verified, label] of [[false, 'unverified'], [true, 'verified']] as const) {
+    const uid = `uid-${label}`;
+    w.account(uid, { email: INVITED.email, email_verified: verified });
+    assert.equal(accepts(w, uid, claim(uid)), verified, `${label}: claiming the invite`);
+    assert.equal(accepts(w, uid, putPtr(uid, inviteCopy)), verified, `${label}: a pointer made from the invite`);
+    assert.equal(w.canRead(uid, '/users/u-invited-null', 0), verified, `${label}: reading the invite`);
+    const old = `uid-old-${label}`;
+    w.account(old, { email: 'old@example.test', email_verified: verified });
+    assert.equal(accepts(w, old, putPtr(old, oldCopy)), verified, `${label}: linking an old active record that was never linked`);
+  }
+});
+
+test('an account already linked to its record needs no verification: nobody who signed up before is locked out', () => {
+  const w = newWorld();
+  for (const r of ROLES) {
+    assert.equal(w.canRead(uidOf(r), `/users/${docOf(r)}`, 0), true, `${r} reads their record`);
+    assert.equal(accepts(w, uidOf(r), { kind: 'update', path: `/users/${docOf(r)}`, data: rec(r, { name: 'New name' }) }), true, `${r} edits their profile`);
+    assert.equal(accepts(w, uidOf(r), putPtr(uidOf(r), ptr(r))), true, `${r} rewrites their pointer`);
+  }
 });

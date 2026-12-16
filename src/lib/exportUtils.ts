@@ -156,7 +156,8 @@ export async function exportTableToPdf(
     return;
   }
 
-  await import('jspdf-autotable').catch(() => null);
+  // Version 5 no longer attaches itself on import: this adds doc.autoTable.
+  (await import('jspdf-autotable').catch(() => null))?.applyPlugin(jsPDF);
 
   const doc = new jsPDF({ orientation: options.orientation ?? 'portrait', unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();
@@ -239,7 +240,8 @@ export async function exportReportToPdf(
 ): Promise<void> {
   const { jsPDF } = await import('jspdf').catch(() => ({ jsPDF: null })) as any;
   if (!jsPDF) { console.error('jsPDF not installed'); return; }
-  await import('jspdf-autotable').catch(() => null);
+  // Version 5 no longer attaches itself on import: this adds doc.autoTable.
+  (await import('jspdf-autotable').catch(() => null))?.applyPlugin(jsPDF);
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageW = doc.internal.pageSize.getWidth();

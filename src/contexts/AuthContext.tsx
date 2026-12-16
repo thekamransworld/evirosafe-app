@@ -1,26 +1,33 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { auth, db } from '../firebase';
+import { auth } from '../firebase';
 import {
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   User as FirebaseUser,
-  updateProfile,
   sendPasswordResetEmail
 } from 'firebase/auth';
-import { doc, setDoc, collection, query, where, getDocs, updateDoc } from 'firebase/firestore';
+import { LinkState, resendVerification as sendAgain, resolveLink, startActivation } from '../services/accountService';
 
 interface AuthContextType {
   currentUser: FirebaseUser | null;
   loading: boolean;
+  /** Activating an invite: creates the account and sends the verification mail. Linking happens after the link is opened. */
   signup: (email: string, pass: string, name: string) => Promise<void>;
   login: (email: string, pass: string) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  /** 'linked' for everybody who has a pointer; anything else shows the verify screen instead of the app. */
+  link: LinkState | 'checking';
+  linkReason: string;
+  /** Re-reads the account (did they open the link?) and claims the invite if so. */
+  recheckLink: () => Promise<void>;
+  resendVerification: () => Promise<void>;
+  /** Wrong address: removes the unlinked account and signs out. */
+  discardAccount: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const useAuth = (): AuthContextType => {
   const ctx = useContext(AuthContext);
@@ -28,26 +35,30 @@ export const useAuth = (): AuthContextType => {
   return ctx;
 };
 
+const toAccount = (u: FirebaseUser) => ({ uid: u.uid, email: u.email, emailVerified: u.emailVerified, displayName: u.displayName });
+/** The check must never keep the app waiting on a bad connection. */
+const within = <T,>(p: Promise<T>, ms: number, fallback: T) => Promise.race([p, new Promise<T>(r => setTimeout(() => r(fallback), ms))]);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [link, setLink] = useState<LinkState | 'checking'>('checking');
+  const [linkReason, setLinkReason] = useState('');
 
-  // Identity/role resolution (docId vs auth UID, email fallback, etc.) lives
-  // in AuthSync.tsx, which calls AppContext.login() to build the real
-  // activeUser. This listener only tracks the raw Firebase Auth user —
-  // it used to also attempt its own (wrong-docId) Firestore lookup here,
-  // which threw a permission-denied error on every load and populated
-  // userRole/userStatus, neither of which anything in the app read.
+  const check = async (user: FirebaseUser | null): Promise<LinkState | 'checking'> => {
+    if (!user) { setLink('checking'); setLinkReason(''); return 'checking'; }
+    const r = await within(resolveLink(toAccount(user)), 6000, { state: 'linked' as LinkState });
+    setLink(r.state);
+    setLinkReason(r.reason ?? '');
+    return r.state;
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
-        // Firebase caches email/displayName on the local User object and only
-        // refreshes them on an explicit reload() or a full sign-in — not on a
-        // page reload and not on the SDK's background token refresh. Without
-        // this, a same-UID email edit made in the console keeps showing the
-        // old email in already-open (or freshly opened) tabs indefinitely.
         await user.reload().catch(() => {});
       }
+      await check(auth.currentUser);
       setCurrentUser(auth.currentUser);
       setLoading(false);
     });
@@ -55,67 +66,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return unsubscribe;
   }, []);
 
-  // --- MODIFIED SIGNUP LOGIC ---
-  async function signup(rawEmail: string, pass: string, name: string) {
-    // Normalize casing: Firebase Auth always lowercases the token email
-    // internally, and invited-user records are now stored lowercase too, so
-    // comparisons only work reliably if this side matches.
-    const email = rawEmail.trim().toLowerCase();
-
-    // 1. Create the Authentication account FIRST. Firestore's security rules
-    // require an authenticated request to read the `users` collection (correctly —
-    // we don't want unauthenticated clients able to query/enumerate user records),
-    // so the invite lookup below can only succeed once this exists.
-    const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
-
-    try {
-      // 2. Check if this email was actually invited. Firestore can approve this
-      // query because it filters on the same email as the caller's own auth
-      // token — see the `resource.data.email == request.auth.token.email`
-      // clause in firestore.rules.
-      const q = query(collection(db, "users"), where("email", "==", email));
-      const querySnapshot = await getDocs(q);
-
-      if (querySnapshot.empty) {
-          throw new Error("This email has not been invited to EviroSafe.");
-      }
-
-      const userDoc = querySnapshot.docs[0];
-      const userData = userDoc.data();
-
-      if (userData.status === 'active') {
-          throw new Error("This account is already active. Please log in.");
-      }
-
-      // 3. Update Display Name
-      await updateProfile(userCredential.user, { displayName: name });
-
-      // 4. Activate the user in Firestore
-      // We keep the original Document ID to preserve relationships (projects, reports, etc.)
-      await updateDoc(doc(db, "users", userDoc.id), {
-          status: 'active',
-          auth_uid: userCredential.user.uid, // Link Auth UID for future reference
-          name: name // Ensure name matches what they typed
-      });
-
-      // 5. Write a small pointer doc keyed by the real Auth UID. Firestore security rules
-      // can only look up a document by its exact known path, not by querying a field like
-      // auth_uid — so without this, rules have no reliable way to find a user's org_id/role.
-      // This is what security rules will actually read; keep it in sync with anything that
-      // changes a user's role or org_id after this point.
-      await setDoc(doc(db, "users_by_uid", userCredential.user.uid), {
-          docId: userDoc.id,
-          org_id: userData.org_id,
-          role: userData.role,
-          project_ids: userData.project_ids || [],
-      });
-    } catch (err) {
-      // Something after account creation failed (not invited, already active,
-      // or a rules/network error) — delete the orphaned Auth account so a
-      // corrected retry isn't blocked by "email already in use".
-      await userCredential.user.delete().catch(() => {});
-      throw err;
-    }
+  async function signup(email: string, pass: string, name: string) {
+    await startActivation(email, pass, name);
   }
 
   async function login(email: string, pass: string) {
@@ -130,6 +82,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await sendPasswordResetEmail(auth, email);
   }
 
+  async function recheckLink() {
+    const user = auth.currentUser;
+    if (!user) return;
+    const before = link;
+    await user.reload().catch(() => {});
+    await user.getIdToken(true).catch(() => {});
+    const now = await check(auth.currentUser);
+    // The data providers resolved who this is before the account was linked; a fresh start is the simplest way to redo it.
+    if (before !== 'linked' && now === 'linked') window.location.reload();
+  }
+
+  async function resendVerification() {
+    if (auth.currentUser) await sendAgain(auth.currentUser);
+  }
+
+  async function discardAccount() {
+    await auth.currentUser?.delete().catch(() => {});
+    await signOut(auth).catch(() => {});
+  }
+
   const value: AuthContextType = {
     currentUser,
     loading,
@@ -137,6 +109,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     logout,
     resetPassword,
+    link,
+    linkReason,
+    recheckLink,
+    resendVerification,
+    discardAccount,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -47,6 +47,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider, useToast } from './components/ui/Toast';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { LoginScreen }    from './components/LoginScreen';
+import { VerifyEmailScreen } from './components/VerifyEmailScreen';
 import { ImpersonationBanner } from './components/ImpersonationBanner';
 import { Sidebar }        from './components/Sidebar';
 import { roles as rolesConfig } from './config';
@@ -332,7 +333,7 @@ const GlobalModals: React.FC<{ onInvestigate: (report: any) => void }> = ({ onIn
 
 const AppContent: React.FC = () => {
   const { currentView, setCurrentView, activeUser, usersList } = useAppContext();
-  const { currentUser, loading: authLoading } = useAuth();
+  const { currentUser, loading: authLoading, link } = useAuth();
   const { isLoading: dataLoading } = useDataContext();
 
   const {
@@ -378,6 +379,11 @@ const AppContent: React.FC = () => {
 
   if (!currentUser) {
     return <LoginScreen />;
+  }
+
+  // Signed in but not linked to a record yet (a new invite waiting for its email to be verified): not the app.
+  if (link !== 'linked') {
+    return <VerifyEmailScreen />;
   }
 
   return (

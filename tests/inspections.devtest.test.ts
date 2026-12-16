@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 // @ts-ignore (plain .mjs, no types)
-import { checkDevEnv, devRules } from '../scripts/devtest-lib.mjs';
+import { DEV_FIREBASE, checkDevEnv, devRules } from '../scripts/devtest-lib.mjs';
 import { checklistTemplates } from '../src/data';
 import { validateNewInspection } from '../src/lib/inspections/engine';
 import { buildCreateContent } from '../src/lib/inspections/ui';
@@ -44,4 +44,9 @@ test('every built-in demo checklist can start a record, so an empty test project
     const r: any = validateNewInspection(made as never, 'in_progress', { id: 'adm', role: 'ADMIN', org_id: 'org_dev' } as never, { people } as never);
     assert.ok(r.ok === true, `${t.id}: ${(r.problems ?? []).join(' ')}`);
   }
+});
+
+test('the test project gets the same Firestore files as the real one, indexes included', () => {
+  assert.deepEqual(DEV_FIREBASE.firestore, JSON.parse(readFileSync('firebase.json', 'utf8')).firestore);
+  assert.ok(JSON.parse(readFileSync('firestore.indexes.json', 'utf8')).indexes.length > 0);
 });
