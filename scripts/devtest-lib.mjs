@@ -2,6 +2,7 @@
 // Both stop unless that file is complete and names another project than the real one, so neither can reach real data.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { START_MARK as INSPECTIONS_START } from './inspections-rules-lib.mjs';
 
 export const PRODUCTION = 'evirosafe-auth';
 export const NEEDED = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID',
@@ -37,6 +38,7 @@ const INTERIM = '    match /inspections/{docId} {';
 /** firestore.rules with the go-live inspections section in place of the interim lock. */
 export function devRules(rulesText, section) {
   const t = rulesText.replace(/\r\n/g, '\n');
+  if (t.includes(INSPECTIONS_START)) return t; // after go-live the file already carries the generated section
   const at = t.indexOf(INTERIM);
   const end = t.indexOf('\n    }\n', at);
   if (at < 0 || end < 0 || t.indexOf(INTERIM, at + 1) >= 0) throw new Error('firestore.rules should have exactly one interim block for inspections.');

@@ -8,6 +8,7 @@ import type { User } from '../types';
 import { availableSteps, type ActorLike, type InspectionDoc, type SaveNext, type StepFields, type StepOption } from '../lib/inspections/engine';
 import type { StepId } from '../lib/inspections/model';
 import type { NotifyUser } from '../lib/inspections/notify';
+import { isLegacyRecord, splitRecords } from '../lib/inspections/ui';
 import {
   createInspection, performInspectionStep, saveInspection, subscribeInspections,
   type CreateOutcome, type SaveOutcome, type StepOutcome,
@@ -46,25 +47,8 @@ export interface InspectionsController {
 export const orgUsersOf = (usersList: User[]): NotifyUser[] =>
   (usersList ?? []).map(u => ({ id: u.id, org_id: u.org_id, role: u.role, name: u.name, project_ids: u.project_ids, status: u.status }));
 
-/** A record made before the numbered system: it has no number, so the database keeps it read-only. */
-export const isLegacyRecord = (r: { number?: unknown }): boolean => !r.number;
-
-/**
- * Splits the collection into the records of the numbered system and the old ones nobody has upgraded yet. An old record
- * that the upgrade has copied (a numbered record names it in legacy_id) is left out: it would show twice.
- */
-export function splitRecords(list: InspectionDoc[]): { records: InspectionDoc[]; legacy: InspectionDoc[]; upgradedLegacy: number } {
-  const copied = new Set((list ?? []).filter(r => !!r.number && !!r.legacy_id).map(r => r.legacy_id as string));
-  const records: InspectionDoc[] = [];
-  const legacy: InspectionDoc[] = [];
-  let upgradedLegacy = 0;
-  for (const r of list ?? []) {
-    if (!isLegacyRecord(r)) records.push(r);
-    else if (r.id && copied.has(r.id)) upgradedLegacy++;
-    else legacy.push(r);
-  }
-  return { records, legacy, upgradedLegacy };
-}
+// Pure, so the screens outside this module can use them too (src/lib/inspections/compat.ts).
+export { isLegacyRecord, splitRecords };
 
 const NOT_READY = 'Still checking who you are. Wait a moment and try again.';
 

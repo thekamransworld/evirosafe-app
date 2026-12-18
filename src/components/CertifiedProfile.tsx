@@ -8,6 +8,7 @@ import { CertificateCard } from './CertificateCard';
 import { getPublicBaseUrl, getRecordCertificateStatus, toDateOnly } from '../lib/certificates';
 import { downloadCompetencyRecordPdf, type CompetencyRow } from '../lib/competencyRecordPdf';
 import { describeCertificateError } from '../services/certificateService';
+import { conductedCount } from '../lib/inspections/compat';
 
 // ─── Legacy cert card (free-text certifications stored on the user) ──────────
 
@@ -82,7 +83,7 @@ export const CertifiedProfile: React.FC = () => {
   const stats = {
     reports:     reportList.filter(r => r.reporter_id === activeUser.id || r.creator_id === activeUser.id).length,
     ptws:        ptwList.filter(p => (p as any).issuer_id === activeUser.id || p.creator_id === activeUser.id || p.receiver_id === activeUser.id || (p.payload as any)?.requester?.id === activeUser.id).length,
-    inspections: inspectionList.filter(i => (i as any).conducted_by_id === activeUser.id).length,
+    inspections: conductedCount(inspectionList as never, activeUser.id),
     validCerts:
       myRecords.filter(r => { const st = getRecordCertificateStatus(r); return st === 'valid' || st === 'expiring'; }).length +
       certs.filter(c => !c.expiryDate || new Date(c.expiryDate) > new Date()).length,

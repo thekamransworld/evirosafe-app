@@ -11,7 +11,8 @@ import * as model from '../src/lib/actions/model';
 // @ts-ignore (plain .mjs, no types)
 import { buildActionsDoc } from '../scripts/actions-docs-lib.mjs';
 
-const blocks = allRules.blocks;
+// INSPECTIONS (only once GO_LIVE is true) replaces a hand-written block instead of a one-line rule: see tests/inspections.golive.test.ts.
+const blocks = allRules.blocks.filter(b => b.key !== 'INSPECTIONS');
 const text = (k: string) => blocks.find(b => b.key === k)!.text;
 const LEGACY_PTWS = "    match /ptws/{docId}                { allow read: if isAccessible(resource.data); allow create: if isAccessible(request.resource.data); allow update, delete: if isAccessible(resource.data); }";
 const LEGACY_ACTIONS = "    match /actions/{docId}             { allow read, write: if isAccessible(resource.data); }";

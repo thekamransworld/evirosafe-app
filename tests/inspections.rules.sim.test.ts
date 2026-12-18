@@ -847,10 +847,11 @@ test('the generated text: markers, the header says what is enforced, every funct
   assert.deepEqual(inspRules.block.matches[0].allows.map((a: any) => a.ops.join()), ['read', 'create', 'update', 'delete']);
 });
 
-test('go-live is still to do: the block is not in firestore.rules, and the interim lock still guards inspections', () => {
-  const rules = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
-  assert.ok(!rules.includes('>>> INSPECTIONS'), 'at go-live gen-rules.mjs splices the block in and this test is replaced by a check that it is there');
-  assert.equal((rules.match(/match \/inspections\/\{docId\}/g) ?? []).length, 1, 'exactly one match block for inspections: the interim lock');
+test('firestore.rules follows the go-live switch: the generated block and no interim lock when it is on, the reverse when it is off', () => {
+  const rules = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(rules.includes('>>> INSPECTIONS'), M.GO_LIVE);
+  assert.equal((rules.match(/match \/inspections\/\{docId\}/g) ?? []).length, 1, 'exactly one match block for inspections');
+  assert.equal(rules.includes('match /inspections/{docId} {\n      allow read: if isAccessible(resource.data);'), !M.GO_LIVE, 'the interim lock is there exactly while go-live is off');
 });
 
 test('the cost of a request stays inside what Firestore allows', () => {

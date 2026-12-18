@@ -20,6 +20,14 @@ export type { Role };
 
 // ─── Kinds ────────────────────────────────────────────────────────────────
 
+/**
+ * THE go-live switch. While false the old Inspections screen is live and `firestore.rules` keeps the interim role lock on
+ * `inspections`. Setting it to true is the whole code change of go-live: the numbered screens replace the old one
+ * (src/lib/inspections/flag.ts) and `npm run gen:rules` swaps the interim lock for the generated INSPECTIONS rules. Do it
+ * only after the counters are deployed and the old records are moved (docs/INSPECTIONS_SYSTEM.md, "Go-live order").
+ */
+export const GO_LIVE: boolean = false;
+
 export const KINDS = ['inspection', 'audit', 'quick'] as const;
 export type Kind = (typeof KINDS)[number];
 

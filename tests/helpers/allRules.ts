@@ -9,7 +9,9 @@ import * as inspections from '../../src/lib/inspections/model';
 import * as roles from '../../src/lib/shared/roles';
 import * as notifications from '../../src/lib/shared/notifications';
 
-export const allRules = buildAllRules({ shared: { roles, notifications }, ptw, actions, incidents, inspections }) as {
+/** The models the generator is given: tests change `inspections` (GO_LIVE) to rehearse go-live without touching the real switch. */
+export const MODELS = { shared: { roles, notifications }, ptw, actions, incidents, inspections };
+export const allRules = buildAllRules(MODELS) as {
   blocks: Array<{ key: string; functions: string; matches: any[]; text: string }>;
   functions: string;
   matches: any[];

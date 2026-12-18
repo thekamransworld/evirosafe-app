@@ -21,9 +21,11 @@ export type Person = ReturnType<typeof mk>;
 // ─── the rules: every generated section (COMMON has the three counters) and the INSPECTIONS block ───────────
 
 const insp = buildInspectionsRules(inspections);
+// Once GO_LIVE is true the generator's own blocks already hold the INSPECTIONS section: do not add it twice.
+const included = (allRules as any).blocks.some((b: any) => b.key === 'INSPECTIONS');
 export const inspRules = {
-  functions: [allRules.functions, insp.functions].join('\n'),
-  matches: [...allRules.matches, ...insp.matches] as any[],
+  functions: included ? allRules.functions : [allRules.functions, insp.functions].join('\n'),
+  matches: (included ? allRules.matches : [...allRules.matches, ...insp.matches]) as any[],
   text: insp.text as string,
   block: insp as { functions: string; matches: any[]; text: string },
 };

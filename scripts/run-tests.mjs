@@ -43,7 +43,7 @@ SUITES.incidents = [
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test'];
-SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test'];
+SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test', 'inspections.compat.test', 'inspections.golive.test'];
 SUITES.identity = ['identity.rules.sim.test', 'identity.claim.test', 'identity.ui.test'];
 SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity, ...SUITES.deps];
 const suite = process.argv[2] ?? 'all';

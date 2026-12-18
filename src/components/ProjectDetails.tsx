@@ -19,6 +19,7 @@ import {
   Activity as ActivityIcon,
   List
 } from 'lucide-react';
+import { countable, timelineEntry } from '../lib/inspections/compat';
 
 interface ProjectDetailsProps {
   project: Project;
@@ -278,7 +279,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
   // Filter Data for this Project
   const projectReports = useMemo(() => reportList.filter(r => r.project_id === project.id), [reportList, project.id]);
   const projectPtws = useMemo(() => ptwList.filter(p => p.project_id === project.id), [ptwList, project.id]);
-  const projectInspections = useMemo(() => inspectionList.filter(i => i.project_id === project.id), [inspectionList, project.id]);
+  const projectInspections = useMemo(() => countable(inspectionList as never).filter(i => i.project_id === project.id), [inspectionList, project.id]);
   const projectRams = useMemo(() => ramsList.filter(r => r.project_id === project.id), [ramsList, project.id]);
   const projectTraining = useMemo(() => trainingSessionList.filter(t => t.project_id === project.id), [trainingSessionList, project.id]);
   const projectTbt = useMemo(() => tbtList.filter(t => t.project_id === project.id), [tbtList, project.id]);
@@ -313,17 +314,18 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
 
     // Add inspections
     projectInspections.forEach(inspection => {
-      const user = usersList.find(u => u.id === inspection.person_responsible_id);
+      const entry = timelineEntry(inspection);
+      const user = usersList.find(u => u.id === entry.responsibleId);
       if (user) {
         activities.push({
           id: inspection.id,
           type: 'inspection',
-          title: `${inspection.type} Inspection`,
-          description: inspection.overall_comments || 'Inspection completed',
+          title: entry.title,
+          description: entry.description,
           user,
-          timestamp: inspection.schedule_at || new Date().toISOString(),
+          timestamp: entry.timestamp,
           data: inspection,
-          status: inspection.status,
+          status: entry.status,
           priority: 'medium'
         });
       }

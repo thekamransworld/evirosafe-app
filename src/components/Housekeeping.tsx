@@ -9,6 +9,7 @@ import { useAppContext, useDataContext, useModalContext } from '../contexts';
 import { ChecklistRunModal } from './ChecklistRunModal';
 import { ChecklistDetailModal } from './ChecklistDetailModal';
 import { ChecklistLibraryModal } from './ChecklistLibraryModal';
+import { INSPECTIONS_V2_ENABLED } from '../lib/inspections/flag';
 
 const StatCard: React.FC<{ title: string; value: string | number; change?: string }> = ({ title, value, change }) => (
     <div className="bg-white dark:bg-slate-800 border border-gray-200 dark:border-white/10 rounded-2xl shadow-lg p-4">
@@ -82,10 +83,14 @@ export const Housekeeping: React.FC = () => {
                     <Button variant="secondary" onClick={() => setIsLibraryOpen(true)}>
                         Import Checklist
                     </Button>
-                    <Button onClick={() => setIsInspectionCreationModalOpen(true)}>
-                        <PlusIcon className="w-5 h-5 mr-2" />
-                        New Inspection
-                    </Button>
+                    {INSPECTIONS_V2_ENABLED ? (
+                        <span className="text-sm text-gray-500">New checks: Inspections, then New, then Quick check.</span>
+                    ) : (
+                        <Button onClick={() => setIsInspectionCreationModalOpen(true)}>
+                            <PlusIcon className="w-5 h-5 mr-2" />
+                            New Inspection
+                        </Button>
+                    )}
                 </div>
             </div>
 

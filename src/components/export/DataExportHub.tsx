@@ -49,6 +49,7 @@ import {
 import { calculateKpiSnapshot } from '../../lib/kpiCalculations';
 import { countsInStatistics } from '../../lib/incidents/model';
 import { hoursInPeriod } from '../../lib/manHours';
+import { countable, exportRow } from '../../lib/inspections/compat';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -204,14 +205,16 @@ const EXPORT_MODULES: ExportModule[] = [
     category: 'Safety',
     formats: ['csv', 'excel', 'pdf'],
     columns: [
-      { key: 'id',         label: 'ID',         width: 14 },
+      { key: 'number',     label: 'Number',      width: 16 },
+      { key: 'kind',       label: 'Kind',        width: 14 },
       { key: 'title',      label: 'Title',       width: 30 },
       { key: 'status',     label: 'Status',      width: 12 },
+      { key: 'score',      label: 'Score (%)',   width: 10 },
       { key: 'created_at', label: 'Date',        width: 14, format: (v) => fmtDate(v) },
       { key: 'project_id', label: 'Project',     width: 18 },
     ],
     getData: (ctx) =>
-      ctx.inspectionList.filter((i) => inRange(i.created_at, ctx.periodRange)),
+      countable(ctx.inspectionList as never).map(exportRow).filter((r) => inRange(r.created_at, ctx.periodRange)),
   },
 
   {

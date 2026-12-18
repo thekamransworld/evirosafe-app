@@ -213,3 +213,25 @@ export function saveText(state: SaveState, problem: string, durable: boolean, on
   const off = durable ? 'You are offline. Answers are kept on this device and sent later.' : 'You are offline and this device cannot keep answers. Keep this screen open.';
   return state === 'failed' ? `${off} ${line}` : off;
 }
+
+// ─── old and numbered records ─────────────────────────────────────────────
+
+/** A record made before the numbered system: it has no number, so the database keeps it read-only. */
+export const isLegacyRecord = (r: { number?: unknown }): boolean => !r.number;
+
+/**
+ * Splits the collection into the records of the numbered system and the old ones nobody has upgraded yet. An old record
+ * that the upgrade has copied (a numbered record names it in legacy_id) is left out: it would show twice.
+ */
+export function splitRecords(list: InspectionDoc[]): { records: InspectionDoc[]; legacy: InspectionDoc[]; upgradedLegacy: number } {
+  const copied = new Set((list ?? []).filter(r => !!r.number && !!r.legacy_id).map(r => r.legacy_id as string));
+  const records: InspectionDoc[] = [];
+  const legacy: InspectionDoc[] = [];
+  let upgradedLegacy = 0;
+  for (const r of list ?? []) {
+    if (!isLegacyRecord(r)) records.push(r);
+    else if (r.id && copied.has(r.id)) upgradedLegacy++;
+    else legacy.push(r);
+  }
+  return { records, legacy, upgradedLegacy };
+}

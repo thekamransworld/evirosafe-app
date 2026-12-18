@@ -8,6 +8,7 @@
 // fails if any hand-written collection is left open to every member (the identity records have their own suite).
 // Phase 2 replaces the inspections, audits and checklist blocks with generated rules; Phase 3 does the same for plans and RAMS.
 import test from 'node:test';
+import { GO_LIVE } from '../src/lib/inspections/model';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -17,7 +18,9 @@ import { STAFF, REVIEWERS, APPROVERS } from '../src/lib/shared/roles';
 
 const REAL = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
-const FIRST_BATCH = ['inspections', 'audits', 'checklist_templates', 'checklist_runs', 'man_hours_entries', 'audit_logs'] as const;
+// Once GO_LIVE is true `inspections` has generated rules (tests/inspections.rules.sim.test.ts) and leaves this hand-written list.
+const OUT = (c: string) => GO_LIVE && c === 'inspections';
+const FIRST_BATCH = (['inspections', 'audits', 'checklist_templates', 'checklist_runs', 'man_hours_entries', 'audit_logs'] as const).filter(c => !OUT(c));
 /** Registers kept by reviewers for the whole organisation (the document carries no project_id). */
 const ORG_REGISTERS = [
   'projects', 'signs', 'training_courses', 'training_records', 'chemicals', 'contractor_companies', 'ppe_items',
@@ -33,7 +36,7 @@ const PRIVACY = ['dsar_requests', 'retention_policies', 'processing_activities',
 const COLLS = [...FIRST_BATCH, ...ORG_REGISTERS, ...PROJECT_REGISTERS, 'bbs_observations', ...PRIVACY] as const;
 type Coll = (typeof COLLS)[number];
 /** The ones whose documents carry a project_id (audits, templates, log entries and the org-wide registers do not). */
-const PROJECT_SCOPED: readonly Coll[] = ['inspections', 'checklist_runs', 'man_hours_entries', ...PROJECT_REGISTERS, 'bbs_observations'];
+const PROJECT_SCOPED: readonly Coll[] = [...(GO_LIVE ? [] : ['inspections' as Coll]), 'checklist_runs', 'man_hours_entries', ...PROJECT_REGISTERS, 'bbs_observations'];
 /** Every record collection: all of them but the activity log. */
 const RECORDS: readonly Coll[] = COLLS.filter(c => c !== 'audit_logs');
 
@@ -143,8 +146,8 @@ function must(w: World, uid: string, op: Op, what: string) {
 
 // ─── the text ──────────────────────────────────────────────────────────────
 
-test('firestore.rules: one hand-written block for each of the 37 collections, and the helpers are the ones these tests copy', () => {
-  assert.equal(COLLS.length, 37);
+test('firestore.rules: one hand-written block for each collection (37; 36 once inspections has generated rules), and the helpers are the ones these tests copy', () => {
+  assert.equal(COLLS.length, GO_LIVE ? 36 : 37);
   assert.equal(new Set(COLLS).size, COLLS.length, 'a collection is listed twice');
   const ranges = generatedRanges(REAL);
   for (const coll of COLLS) {
@@ -184,7 +187,7 @@ test('reading is exactly as it was: the people of the organisation, and of the p
 
 type Who = { create: readonly string[]; change: readonly string[]; remove: readonly string[] };
 const ALLOWED = {} as Record<Coll, Who>;
-ALLOWED.inspections = { create: REVIEWERS, change: REVIEWERS, remove: APPROVERS };
+if (!GO_LIVE) ALLOWED.inspections = { create: REVIEWERS, change: REVIEWERS, remove: APPROVERS };
 ALLOWED.audits = { create: REVIEWERS, change: REVIEWERS, remove: APPROVERS };
 ALLOWED.checklist_templates = { create: REVIEWERS, change: REVIEWERS, remove: APPROVERS };
 ALLOWED.checklist_runs = { create: STAFF, change: [], remove: APPROVERS };
@@ -217,7 +220,7 @@ test('who may write: every role x every collection x create / change / delete eq
 test('in plain words (first batch), independent of the role lists', () => {
   const w = newWorld();
   for (const coll of COLLS) withDoc(w, coll);
-  const records = ['inspections', 'audits', 'checklist_templates', 'checklist_runs'] as const;
+  const records = (['inspections', 'audits', 'checklist_templates', 'checklist_runs'] as const).filter(c => !OUT(c));
 
   // A read-only client viewer, and a role the organisation made up, write no record at all.
   for (const who of ['CLIENT_VIEWER', 'SAFETY_COORDINATOR']) for (const coll of records) {
@@ -227,15 +230,15 @@ test('in plain words (first batch), independent of the role lists', () => {
   }
   // A worker runs a checklist but does not conduct an inspection, write an audit or edit a template.
   assert.equal(accepts(w, uidOf('WORKER'), create('checklist_runs')), true, 'a worker runs a checklist');
-  for (const coll of ['inspections', 'audits', 'checklist_templates'] as const) assert.equal(accepts(w, uidOf('WORKER'), create(coll)), false, `a worker creating in ${coll}`);
+  for (const coll of (['inspections', 'audits', 'checklist_templates'] as const).filter(c => !OUT(c))) assert.equal(accepts(w, uidOf('WORKER'), create(coll)), false, `a worker creating in ${coll}`);
   // A supervisor and an inspector conduct and change inspections; neither deletes one.
-  for (const who of ['SUPERVISOR', 'INSPECTOR']) {
+  for (const who of GO_LIVE ? [] : ['SUPERVISOR', 'INSPECTOR']) {
     assert.equal(accepts(w, uidOf(who), create('inspections')), true, `${who} creates an inspection`);
     assert.equal(accepts(w, uidOf(who), change('inspections', home('inspections', { status: 'Completed' }))), true, `${who} saves an inspection`);
     assert.equal(accepts(w, uidOf(who), remove('inspections')), false, `${who} deletes an inspection`);
   }
   // An HSE manager and the administrators delete one.
-  for (const who of ['HSE_MANAGER', 'ORG_ADMIN', 'ADMIN']) assert.equal(accepts(w, uidOf(who), remove('inspections')), true, `${who} deletes an inspection`);
+  for (const who of GO_LIVE ? [] : ['HSE_MANAGER', 'ORG_ADMIN', 'ADMIN']) assert.equal(accepts(w, uidOf(who), remove('inspections')), true, `${who} deletes an inspection`);
   // A finished checklist run is a record: nobody rewrites it.
   for (const role of ROLES) assert.equal(accepts(w, uidOf(role), change('checklist_runs', home('checklist_runs', { status: 'edited' }))), false, `${role} rewriting a run`);
   // Nobody, the platform administrator included, changes or deletes a log entry; everybody of the organisation may add one.
@@ -327,7 +330,7 @@ test('scope: another organisation cannot write here, and an update cannot move a
     assert.equal(accepts(w, uidOf('ADMIN'), change(coll, home(coll, { org_id: 'org2' }))), false, `${coll}: moving to another organisation, by the platform administrator`);
   }
   // The platform administrator can still change a document of another organisation (support work), as before.
-  for (const coll of ['inspections', 'chemicals', 'plans'] as const) {
+  for (const coll of (['inspections', 'chemicals', 'plans'] as const).filter(c => !OUT(c))) {
     const other = withDoc(newWorld(), coll, home(coll, { org_id: 'org2' }));
     other.pointer('uid-admin2', { docId: 'u-admin2', org_id: 'org1', role: 'ADMIN', project_ids: [] });
     assert.equal(accepts(other, 'uid-admin2', change(coll, home(coll, { org_id: 'org2', status: 'x' }))), true, `${coll}: platform administrator, other organisation`);
@@ -365,11 +368,13 @@ test('the writes the screens make today still go through (first batch), for the 
   const w = newWorld();
   // An inspection: a supervisor creates it, an inspector saves a draft and completes it, an HSE manager approves and archives it.
   const insp = { id: 'insp-1', org_id: 'org1', project_id: 'proj', status: 'Ongoing', audit_trail: [{ action: 'create' }], findings: [] };
+  if (!GO_LIVE) {
   must(w, uidOf('SUPERVISOR'), { kind: 'set', path: '/inspections/insp-1', data: insp }, 'create an inspection');
   must(w, uidOf('INSPECTOR'), { kind: 'update', path: '/inspections/insp-1', data: { ...insp, findings: [{ id: 'f1' }] } }, 'save a draft');
   must(w, uidOf('INSPECTOR'), { kind: 'update', path: '/inspections/insp-1', data: { ...insp, status: 'Completed', findings: [{ id: 'f1' }] } }, 'complete it');
   must(w, uidOf('HSE_MANAGER'), { kind: 'update', path: '/inspections/insp-1', data: { ...insp, status: 'Approved' } }, 'approve it');
   must(w, uidOf('HSE_MANAGER'), { kind: 'update', path: '/inspections/insp-1', data: { ...insp, status: 'Closed' } }, 'archive it');
+  }
   // A checklist run: a worker's housekeeping round, an HSE officer's checklist; neither can be rewritten afterwards.
   const run = { id: 'run-1', org_id: 'org1', project_id: 'proj', template_id: 'cl_1', status: 'completed', score: 80, results: {} };
   must(w, uidOf('WORKER'), { kind: 'set', path: '/checklist_runs/run-1', data: run }, 'a worker runs a checklist');

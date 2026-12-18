@@ -1,7 +1,9 @@
+import { GO_LIVE } from './model';
+
 /**
- * The numbered inspections system (src/components/inspections, src/services/inspectionsService.ts) is DARK in the live app:
- * the old Inspections screen is shown and nothing of the new system runs. It is switched on at go-live, together with the
- * rules and the move of old records (docs/INSPECTIONS_SYSTEM.md, "Go-live order"): change `false` below to `true`.
- * `npm run dev:test` turns it on against a separate test project only (docs/DEV_TEST.md).
+ * Whether the numbered inspections system (src/components/inspections, src/services/inspectionsService.ts) is switched on.
+ * It follows GO_LIVE in model.ts, the one switch of go-live, so the screens and the database rules cannot disagree
+ * (docs/INSPECTIONS_SYSTEM.md, "Go-live order"). `npm run dev:test` (a separate test project: docs/DEV_TEST.md) turns it
+ * on there only.
  */
-export const INSPECTIONS_V2_ENABLED = false || import.meta.env.MODE === 'devtest';
+export const INSPECTIONS_V2_ENABLED = GO_LIVE || import.meta.env.MODE === 'devtest';

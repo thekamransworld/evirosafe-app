@@ -9,6 +9,7 @@ import { checklistTemplates } from '../src/data';
 import { validateNewInspection } from '../src/lib/inspections/engine';
 import { buildCreateContent } from '../src/lib/inspections/ui';
 import { inspRules } from './helpers/inspectionFixtures';
+import { GO_LIVE } from '../src/lib/inspections/model';
 
 const GOOD = ['API_KEY=k', 'AUTH_DOMAIN=evirosafe-test.firebaseapp.com', 'PROJECT_ID=evirosafe-test', 'STORAGE_BUCKET=evirosafe-test.appspot.com',
   'MESSAGING_SENDER_ID=1', 'APP_ID=1:1:web:1'].map(l => `VITE_FIREBASE_${l}`).join('\n');
@@ -29,6 +30,7 @@ test('dev:test and dev:rules refuse an incomplete file and the real project', ()
 test('the test rules are the real rules with the go-live inspections section in place of the interim lock', () => {
   const real = readFileSync('firestore.rules', 'utf8').replace(/\r\n/g, '\n');
   const out: string = devRules(real, inspRules.text);
+  if (GO_LIVE) { assert.equal(out, real, 'after go-live the real file already has the section'); return; }
   assert.equal(out.match(/match \/inspections\/\{/g)?.length, 1);
   const [head, tail] = out.split(inspRules.text);
   assert.ok(real.startsWith(head) && real.endsWith(tail.slice(1)), 'nothing else differs');

@@ -273,6 +273,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
         }
       }
       prevCountRef.current = unreadCount;
+    }, (err) => {
+      // Expected once at start-up: until the login is matched to its record, the query carries the login's own ID, which
+      // the rules refuse. The effect runs again with the real record and replaces this listener.
+      console.warn('[NOTIFICATIONS] listener stopped:', err.code);
     });
     return () => unsub();
   }, [activeUser?.id, activeOrg?.id, muted]);

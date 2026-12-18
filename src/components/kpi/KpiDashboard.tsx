@@ -42,6 +42,7 @@ import { useDataContext } from '../../contexts';
 import { useAppContext } from '../../contexts';
 import { summarize, ymd } from '../../lib/actions/overdue';
 import type { Report } from '../../types';
+import { closedInspections } from '../../lib/inspections/compat';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -251,7 +252,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
       period: periodRange,
       leading: {
         toolboxTalksHeld:    tbtList.filter((t) => t.status === 'delivered').length,
-        inspectionsCompleted: inspectionList.filter((i) => i.status === 'Closed').length,
+        inspectionsCompleted: closedInspections(inspectionList as never),
         actionsOverdue:      overdueActions,
         actionsOnTime:       onTimeActions,
         trainingComplianceRate: null, // not wired to the training records yet: shown as not available, never as a made-up figure

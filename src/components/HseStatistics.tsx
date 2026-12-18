@@ -15,6 +15,7 @@ import {
   CheckCircle, Clock, Shield, Activity,
   BarChart2, Download, RefreshCw
 } from 'lucide-react';
+import { inspectionCompletion, inspectionsInMonth } from '../lib/inspections/compat';
 
 // ─── EviroSafe chart palette ────────────────────────────────────────────────────
 
@@ -145,8 +146,9 @@ export const HseStatistics: React.FC = () => {
     const from = new Date(now.getFullYear(), 0, 1);
     const hours = hoursInPeriod(manHoursEntries, from, now, scopeProjectId);
     const snap = calculateKpiSnapshot({ reports: reportList, totalManHours: hours.hours, totalWorkers: hours.workers, period: { from, to: now } });
-    const inspDone       = inspectionList.filter(i => ['Approved','Closed'].includes(i.status)).length;
-    const inspRate       = inspectionList.length > 0 ? Math.round(inspDone / inspectionList.length * 100) : 100;
+    const inspStats      = inspectionCompletion(inspectionList as never);
+    const inspDone       = inspStats.done;
+    const inspRate       = inspStats.total > 0 ? Math.round(inspDone / inspStats.total * 100) : 100;
     // A composite index with weights of its own (not from any standard); only worked out when there are rates to use.
     const safetyScore    = snap.hoursLogged
       ? Math.max(0, Math.round(100 - isoToOsha(snap.ltifr ?? 0) * 10 - isoToOsha(snap.trifr ?? 0) * 4 - (reportList.filter(r => r.status !== 'closed').length * 2)))
@@ -212,10 +214,7 @@ export const HseStatistics: React.FC = () => {
     const lti   = recs.filter(r => r.type === 'Lost Time Injury (LTI)').length;
     const inc   = recs.filter(r => !['Positive Observation','Near Miss'].includes(r.type)).length;
     const nm    = recs.filter(r => r.type === 'Near Miss').length;
-    const insp  = inspectionList.filter(r => {
-      const rd = new Date(r.created_at || '');
-      return rd.getMonth() === mo && rd.getFullYear() === yr;
-    }).length;
+    const insp  = inspectionsInMonth(inspectionList as never, mo, yr);
     return { month: label, incidents: inc, nearMiss: nm, lti, ltifr: hrs > 0 ? +(lti * 1000000 / hrs).toFixed(2) : null, inspections: insp };
   }), [reportList, inspectionList, manHoursEntries, scopeProjectId, monthCount]);
 
