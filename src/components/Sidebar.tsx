@@ -13,6 +13,7 @@ import {
   Wrench, UsersRound, Building2, Settings2, Search, X, ChevronDown,
   LogOut, ChevronsLeft, ChevronsRight, ChevronsUpDown, ChevronsDownUp,
 } from 'lucide-react';
+import { RETIRED_VIEWS } from '../lib/inspections/flag';
 
 interface SidebarProps {
   currentView: string;
@@ -235,7 +236,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, setCurrentView, i
   // Case-insensitive + trimmed role comparison — prevents items silently
   // disappearing due to casing differences between Firestore and this list.
   const userRole = (activeUser?.role ?? '').toUpperCase().trim();
-  const canSee = (item: MenuItem) => !item.roles || item.roles.map(r => r.toUpperCase()).includes(userRole);
+  const canSee = (item: MenuItem) => !RETIRED_VIEWS.includes(item.view) && (!item.roles || item.roles.map(r => r.toUpperCase()).includes(userRole));
 
   // Keyboard shortcut: "/" focuses the sidebar search, matching common app conventions.
   useEffect(() => {

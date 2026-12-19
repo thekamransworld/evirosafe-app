@@ -7,3 +7,7 @@ import { GO_LIVE } from './model';
  * on there only.
  */
 export const INSPECTIONS_V2_ENABLED = GO_LIVE || import.meta.env.MODE === 'devtest';
+
+/** Old screens the numbered system replaces. Once it is on they are not offered, and a stale link to one opens Inspections. */
+export const retiredViews = (on: boolean): readonly string[] => (on ? ['audit-inspection'] : []);
+export const RETIRED_VIEWS = retiredViews(INSPECTIONS_V2_ENABLED);

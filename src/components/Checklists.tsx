@@ -7,6 +7,7 @@ import { Plus, Search, ClipboardList, CheckCircle, ChevronRight, Zap, Eye, BarCh
 import { doc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { useToast } from "./ui/Toast";
+import { INSPECTIONS_V2_ENABLED } from "../lib/inspections/flag";
 
 const STATUS_CFG: Record<string, { label: string; color: string; bg: string }> = {
   "completed":   { label: "Completed",   color: "#10b981", bg: "rgba(16,185,129,0.1)" },
@@ -231,11 +232,14 @@ export const Checklists: React.FC = () => {
                     style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}>
                     <Eye className="w-3 h-3" />View
                   </button>
-                  <button onClick={() => setRunTemplate(t)}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
-                    style={{ background: "rgba(16,185,129,0.1)", color: "#10b981" }}>
-                    <Zap className="w-3 h-3" />Start
-                  </button>
+                  {/* Once the numbered system is on, checks start from Inspections, then New, then Quick check. */}
+                  {!INSPECTIONS_V2_ENABLED && (
+                    <button onClick={() => setRunTemplate(t)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1"
+                      style={{ background: "rgba(16,185,129,0.1)", color: "#10b981" }}>
+                      <Zap className="w-3 h-3" />Start
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

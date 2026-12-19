@@ -38,3 +38,9 @@ test('with go-live off nothing about inspections is generated, and a leftover ge
   assert.ok(!off.blocks.some((b: any) => b.key === 'INSPECTIONS'));
   assert.equal(isLive(withSwitch(false)), false);
 });
+
+test('once the numbered system is on, the old audit screen is retired; until then nothing is', async () => {
+  const { retiredViews } = await import('../src/lib/inspections/flag');
+  assert.deepEqual(retiredViews(false), []);
+  assert.deepEqual(retiredViews(true), ['audit-inspection']);
+});

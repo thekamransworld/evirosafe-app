@@ -78,6 +78,7 @@ import { MobileNav, useMobileNav } from './components/layout/MobileNav';
 // ─────────────────────────────────────────────────────────────────────────────
 import { Reports }         from './components/Reports';
 import { InspectionsRoute } from './components/inspections/InspectionsRoute';
+import { RETIRED_VIEWS } from './lib/inspections/flag';
 import { Ptw }             from './components/Ptw';
 import { Rams }            from './components/Rams';
 import { Plans }           from './components/Plans';
@@ -524,7 +525,7 @@ const AppContent: React.FC = () => {
           {currentView === 'organizations'  && <Organizations />}
           {currentView === 'chemical-register'  && <ChemicalRegister />}
           {currentView === 'man-hours'           && <ManHoursLogger />}
-          {currentView === 'audit-inspection'    && <AuditInspection />}
+          {currentView === 'audit-inspection'    && (RETIRED_VIEWS.includes('audit-inspection') ? <InspectionsRoute /> : <AuditInspection />)}
           {currentView === 'projects'       && <Projects />}
           {currentView === 'signage'        && <Signage />}
           {currentView === 'ai-insights'    && <AiInsights />}
