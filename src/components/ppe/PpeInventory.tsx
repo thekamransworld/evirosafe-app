@@ -24,6 +24,7 @@ import { CanDo } from '../auth/RbacGuard';
 import { exportTableToCsv } from '../../lib/exportUtils';
 import { writeAuditLog } from '../../lib/auditLogger';
 import type { PpeItem, PpeAssignment } from '../../types';
+import { ModalPortal } from '../ModalPortal';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type PpeCondition = 'Good' | 'Fair' | 'Replace' | 'Condemned';
@@ -240,7 +241,7 @@ export const PpeInventory: React.FC = () => {
 
       {/* Issue modal */}
       {issueItemId && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <ModalPortal><div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-sm p-6 shadow-2xl">
             <h3 className="text-base font-semibold text-slate-900 dark:text-white mb-4">Issue PPE</h3>
             <div className="space-y-3 mb-4">
@@ -267,7 +268,7 @@ export const PpeInventory: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div></ModalPortal>
       )}
 
       {activeTab === 'inventory' && (

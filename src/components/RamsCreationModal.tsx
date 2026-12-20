@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import { generateRamsContent } from '../services/geminiService';
 import { Sparkles, X } from 'lucide-react';
 import { useToast } from './ui/Toast';
+import { ModalPortal } from './ModalPortal';
 
 // Define the shape of the AI response
 type AiContent = { 
@@ -113,7 +114,7 @@ export const RamsCreationModal: React.FC<RamsCreationModalProps> = ({ isOpen, on
 
   return (
     // FIX: Increased z-index to 100 to ensure it sits above sidebar/header
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[100] flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col border border-gray-200 dark:border-gray-700" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -251,6 +252,6 @@ export const RamsCreationModal: React.FC<RamsCreationModalProps> = ({ isOpen, on
           <Button onClick={handleSubmit} disabled={!formData.activity.trim() || !formData.project_id}>Create RAMS</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

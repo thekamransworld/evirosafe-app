@@ -18,6 +18,7 @@ import {
   FileText, CheckCircle, Clock, ChevronRight, Download,
   Sparkles, Loader2, Shield, Activity, Tag
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -179,7 +180,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
   };
 
   return (
-    <div className="giq-overlay" onClick={onClose}>
+    <ModalPortal><div className="giq-overlay" onClick={onClose}>
       <div className="giq-modal w-full max-w-4xl" onClick={e => e.stopPropagation()}>
 
         {/* ── Header ──────────────────────────────────────────────────── */}
@@ -442,6 +443,6 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

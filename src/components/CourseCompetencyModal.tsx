@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { TrainingCourse } from '../types';
 import { Button } from './ui/Button';
 import { CompetencyTagEditor } from './ptw/CompetencyTagEditor';
+import { ModalPortal } from './ModalPortal';
 
 /** Edit which permit-to-work competencies an existing course proves. */
 export const CourseCompetencyModal: React.FC<{
@@ -13,7 +14,7 @@ export const CourseCompetencyModal: React.FC<{
   useEffect(() => { setTags(course?.competencies ?? []); }, [course]);
   if (!course) return null;
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="competency-title">
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex justify-center items-center p-4" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="competency-title">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl w-full max-w-xl p-6 space-y-4" onClick={e => e.stopPropagation()}>
         <div>
           <h3 id="competency-title" className="text-lg font-bold text-gray-900 dark:text-white">Competency tags</h3>
@@ -26,6 +27,6 @@ export const CourseCompetencyModal: React.FC<{
           <Button onClick={() => { onSave({ ...course, competencies: tags }); onClose(); }} data-testid="save-tags">Save tags</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

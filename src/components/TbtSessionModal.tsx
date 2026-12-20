@@ -3,6 +3,7 @@ import type { TbtSession, TbtAttendee, User } from '../types';
 import { Button } from './ui/Button';
 import { ActionsBar } from './ui/ActionsBar';
 import { EmailModal } from './ui/EmailModal';
+import { ModalPortal } from './ModalPortal';
 
 interface TbtSessionModalProps {
   session: TbtSession;
@@ -146,7 +147,7 @@ export const TbtSessionModal: React.FC<TbtSessionModalProps> = ({ session, onClo
            @page { size: A4; margin: 1.5cm; }
         }
       `}</style>
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center p-4 print:hidden" onClick={onClose}>
+        <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center p-4 print:hidden" onClick={onClose}>
             <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
                 <header className="p-4 border-b dark:border-dark-border flex justify-between items-center bg-white dark:bg-dark-card sticky top-0 z-10">
                     <div>
@@ -203,7 +204,7 @@ export const TbtSessionModal: React.FC<TbtSessionModalProps> = ({ session, onClo
                     </footer>
                  )}
             </div>
-        </div>
+        </div></ModalPortal>
         <EmailModal 
             isOpen={isEmailModalOpen}
             onClose={() => setIsEmailModalOpen(false)}

@@ -12,6 +12,7 @@ import {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 import type { AuditType, ItemResponse, AuditItem, Audit } from '../types';
+import { ModalPortal } from './ModalPortal';
 
 // ─── Checklist templates ──────────────────────────────────────────────────────
 
@@ -266,7 +267,7 @@ const AuditConductModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-4xl h-[95vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-5 border-b dark:border-dark-border flex justify-between items-start flex-shrink-0">
           <div>
@@ -366,7 +367,7 @@ const AuditConductModal: React.FC<{
           </div>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 
@@ -398,7 +399,7 @@ const NewAuditModal: React.FC<{ onClose: () => void; onSave: (a: Omit<Audit, 'or
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
         <header className="p-6 border-b dark:border-dark-border flex justify-between items-center">
           <h2 className="text-lg font-bold text-gray-900 dark:text-white">New Audit / Inspection</h2>
@@ -430,7 +431,7 @@ const NewAuditModal: React.FC<{ onClose: () => void; onSave: (a: Omit<Audit, 'or
           <Button onClick={handleCreate}>Start Audit</Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

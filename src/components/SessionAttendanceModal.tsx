@@ -3,6 +3,7 @@ import { Search, X } from 'lucide-react';
 import type { TrainingSession, User } from '../types';
 import { Button } from './ui/Button';
 import { DEFAULT_PASS_MARK, cleanAttendance } from '../lib/certificates';
+import { ModalPortal } from './ModalPortal';
 
 type Attendance = TrainingSession['attendance'];
 
@@ -93,7 +94,7 @@ export const SessionAttendanceModal: React.FC<SessionAttendanceModalProps> = ({ 
   const attendedCount = attendance.filter(a => a.attended).length;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-slate-900 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b dark:border-gray-800">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Manage Session Attendance</h3>
@@ -210,6 +211,6 @@ export const SessionAttendanceModal: React.FC<SessionAttendanceModalProps> = ({ 
           {!isCompleted && <Button onClick={handleSubmit}>Finalize & Issue Certificates</Button>}
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

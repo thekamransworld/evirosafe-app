@@ -3,6 +3,7 @@ import { Badge } from '../ui/Badge';
 import { PRIORITY_LABEL, SOURCE_LABEL, STAGE_LABEL, type Priority, type SourceType, type Stage } from '../../lib/actions/model';
 import { normalizeStage, type ActionSource } from '../../lib/actions/engine';
 import { daysUntil, toMillis } from '../../lib/actions/overdue';
+import { ModalPortal } from '../ModalPortal';
 
 type BadgeColor = React.ComponentProps<typeof Badge>['color'];
 
@@ -72,7 +73,7 @@ export const ModalShell: React.FC<{
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <ModalPortal><div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div
         role="dialog" aria-modal="true" aria-label={title} data-testid={testid}
         className={`w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-xl'} max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-dark-card border border-gray-200 dark:border-dark-border shadow-2xl`}
@@ -83,6 +84,6 @@ export const ModalShell: React.FC<{
         </div>
         <div className="overflow-y-auto px-4 sm:px-5 py-4">{children}</div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

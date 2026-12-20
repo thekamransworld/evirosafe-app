@@ -8,6 +8,7 @@ import { doc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { useToast } from "./ui/Toast";
 import { INSPECTIONS_V2_ENABLED } from "../lib/inspections/flag";
+import { ModalPortal } from "./ModalPortal";
 
 const STATUS_CFG: Record<string, { label: string; color: string; bg: string }> = {
   "completed":   { label: "Completed",   color: "#10b981", bg: "rgba(16,185,129,0.1)" },
@@ -49,7 +50,7 @@ const NewTemplateModal: React.FC<{ onClose: () => void; onCreate: (data: any) =>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }}>
+    <ModalPortal><div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }}>
       <div className="giq-card w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>New Checklist Template</h2>
@@ -95,7 +96,7 @@ const NewTemplateModal: React.FC<{ onClose: () => void; onCreate: (data: any) =>
           </button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

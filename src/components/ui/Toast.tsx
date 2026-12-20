@@ -54,7 +54,7 @@ export const useToast = () => {
 
 const ToastContainer: React.FC<{ toasts: ToastMessage[] }> = ({ toasts }) => {
   return (
-    <div className="fixed top-5 right-5 z-[100] space-y-2 w-full max-w-sm">
+    <div className="fixed top-5 right-5 z-[200] space-y-2 w-full max-w-sm">
       {toasts.map(toast => (
         <Toast key={toast.id} {...toast} />
       ))}

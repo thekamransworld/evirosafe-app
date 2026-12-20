@@ -3,6 +3,7 @@ import type { ChecklistTemplate, Project, User, ChecklistRun, ChecklistRunResult
 import { Button } from './ui/Button';
 import { useAppContext } from '../contexts';
 import { X } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface ChecklistRunModalProps {
   template: ChecklistTemplate;
@@ -65,7 +66,7 @@ export const ChecklistRunModal: React.FC<ChecklistRunModalProps> = ({ template, 
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-start p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-start p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-4 border-b dark:border-dark-border sticky top-0 bg-white dark:bg-dark-card z-10 flex justify-between items-center">
           <div>
@@ -116,7 +117,7 @@ export const ChecklistRunModal: React.FC<ChecklistRunModalProps> = ({ template, 
             </div>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

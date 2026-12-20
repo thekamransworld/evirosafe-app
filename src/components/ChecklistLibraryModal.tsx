@@ -4,6 +4,7 @@ import { Badge } from './ui/Badge';
 import { MASTER_CHECKLIST_LIBRARY } from '../data/checklistLibrary';
 import { Search, Plus, Check } from 'lucide-react';
 import { useAppContext } from '../contexts';
+import { ModalPortal } from './ModalPortal';
 
 interface ChecklistLibraryModalProps {
   isOpen: boolean;
@@ -43,7 +44,7 @@ export const ChecklistLibraryModal: React.FC<ChecklistLibraryModalProps> = ({ is
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -129,6 +130,6 @@ export const ChecklistLibraryModal: React.FC<ChecklistLibraryModalProps> = ({ is
         </div>
 
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

@@ -15,6 +15,7 @@ import {
 } from '../utils/ramsUtils';
 import { Loader2, Globe, Plus, Trash2, X, Paperclip } from 'lucide-react';
 import { useToast } from './ui/Toast';
+import { ModalPortal } from './ModalPortal';
 
 interface RamsEditorModalProps {
   rams: RamsType;
@@ -337,7 +338,7 @@ export const RamsEditorModal: React.FC<RamsEditorModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
+      <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
         <div className="bg-gray-100 dark:bg-dark-background rounded-lg shadow-2xl w-full max-w-7xl h-[95vh] flex flex-col" onClick={e => e.stopPropagation()}>
           <header className="p-4 border-b bg-white dark:bg-dark-card dark:border-dark-border flex justify-between items-center flex-shrink-0">
             <div className="flex items-center gap-3">
@@ -500,7 +501,7 @@ export const RamsEditorModal: React.FC<RamsEditorModalProps> = ({
             </div>
           </footer>
         </div>
-      </div>
+      </div></ModalPortal>
 
       {showStepModal && editingStep && (
         <RamsStepEditor
@@ -512,7 +513,7 @@ export const RamsEditorModal: React.FC<RamsEditorModalProps> = ({
       )}
 
       {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={() => setShowDeleteConfirm(false)}>
+        <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={() => setShowDeleteConfirm(false)}>
             <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">Delete RAMS</h3>
                 <p className="text-gray-600 dark:text-gray-300 mb-6">
@@ -527,7 +528,7 @@ export const RamsEditorModal: React.FC<RamsEditorModalProps> = ({
                     }}>Delete</Button>
                 </div>
             </div>
-        </div>
+        </div></ModalPortal>
       )}
     </>
   );

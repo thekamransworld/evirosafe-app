@@ -14,6 +14,7 @@ import {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 import type { DocCategory, DocStatus, DocRevision, ControlledDocument } from '../../types';
+import { ModalPortal } from '../ModalPortal';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ const DocDetailModal: React.FC<{
   const reviewDays = daysUntil(doc.review_date);
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-6 border-b dark:border-dark-border flex justify-between items-start flex-shrink-0">
           <div>
@@ -160,7 +161,7 @@ const DocDetailModal: React.FC<{
           </div>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

@@ -6,6 +6,7 @@ import { useAppContext, useDataContext } from '../contexts';
 import { roles as rolesData } from '../config';
 import { canGrantRole } from '../lib/identity';
 import { useToast } from './ui/Toast';
+import { ModalPortal } from './ModalPortal';
 
 /**
  * AddUserModal — the SINGLE canonical way to invite a new person into an
@@ -93,7 +94,7 @@ export const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, def
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b dark:border-dark-border">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Invite New Person</h3>
@@ -134,7 +135,7 @@ export const AddUserModal: React.FC<AddUserModalProps> = ({ isOpen, onClose, def
           </Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

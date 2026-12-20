@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { RiskMatrixInput } from './RiskMatrixInput';
 import { X, Plus, Trash2 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface RamsStepEditorProps {
   step: RamsStep;
@@ -92,7 +93,7 @@ export const RamsStepEditor: React.FC<RamsStepEditorProps> = ({ step, onSave, on
   const calculateRiskScore = (severity: number, likelihood: number) => severity * likelihood;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-[60] flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-[60] flex justify-center items-center p-4" onClick={onClose}>
         <div className="bg-white dark:bg-dark-card rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b dark:border-dark-border flex justify-between items-center">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-white">Edit Step {step.step_no}</h2>
@@ -260,6 +261,6 @@ export const RamsStepEditor: React.FC<RamsStepEditorProps> = ({ step, onSave, on
                 </Button>
             </div>
         </div>
-    </div>
+    </div></ModalPortal>
   );
 };

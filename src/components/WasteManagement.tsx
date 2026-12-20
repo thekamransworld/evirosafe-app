@@ -9,6 +9,7 @@ import {
   Calendar, FileText, ChevronRight, Recycle,
   AlertTriangle, Droplets, Zap, Leaf
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ const NewWasteModal: React.FC<{ onClose: () => void; onSave: (r: WasteRecord) =>
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
         <header className="p-5 border-b dark:border-dark-border flex justify-between items-center">
           <h2 className="text-lg font-bold dark:text-white">Log Waste Disposal</h2>
@@ -136,7 +137,7 @@ const NewWasteModal: React.FC<{ onClose: () => void; onSave: (r: WasteRecord) =>
           <Button onClick={handleSave}>Save Record</Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

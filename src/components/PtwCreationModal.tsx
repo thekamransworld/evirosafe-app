@@ -8,6 +8,7 @@ import { buildPermitPayload, localDateTimeInput, requesterFromUser, splitLocalIn
 import { requestedWindow } from '../lib/ptw/validity';
 import { findConflicts, type SimopsPermit } from '../lib/ptw/simops';
 import { ptwTypeDetails } from '../config';
+import { ModalPortal } from './ModalPortal';
 
 interface PtwCreationModalProps {
   isOpen: boolean;
@@ -116,7 +117,7 @@ export const PtwCreationModal: React.FC<PtwCreationModalProps> = ({ isOpen, onCl
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-start md:items-center p-2 md:p-4 overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="ptw-create-title">
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-start md:items-center p-2 md:p-4 overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="ptw-create-title">
       <form onSubmit={submit} className="bg-white dark:bg-dark-card rounded-lg shadow-2xl w-full max-w-3xl my-auto max-h-[96vh] flex flex-col" onClick={ev => ev.stopPropagation()}>
         <header className="p-4 border-b dark:border-dark-border flex justify-between items-center flex-shrink-0">
           <div>
@@ -227,6 +228,6 @@ export const PtwCreationModal: React.FC<PtwCreationModalProps> = ({ isOpen, onCl
           </div>
         </footer>
       </form>
-    </div>
+    </div></ModalPortal>
   );
 };

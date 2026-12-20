@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { TrainingSession, TrainingCourse, Project, User } from '../types';
 import { Button } from './ui/Button';
+import { ModalPortal } from './ModalPortal';
 
 interface TrainingSessionModalProps {
   isOpen: boolean;
@@ -90,7 +91,7 @@ export const TrainingSessionModal: React.FC<TrainingSessionModalProps> = ({ isOp
   const trainers = users.filter(u => TRAINER_ROLES.includes(u.role));
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex justify-center items-center" onClick={onClose}>
       <div className="bg-white dark:bg-slate-900 rounded-lg shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b dark:border-gray-800">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Schedule New Session</h3>
@@ -121,6 +122,6 @@ export const TrainingSessionModal: React.FC<TrainingSessionModalProps> = ({ isOp
           <Button onClick={handleSubmit}>Schedule Session</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

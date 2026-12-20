@@ -35,8 +35,9 @@ test('statistics: done out of all that count; cancelled is not a missed inspecti
   assert.deepEqual(inspectionCompletion([]), { done: 0, total: 0 });
 });
 
+// Mid-month on purpose: midnight UTC on the 1st is still the 30th of the month before in New York.
 test('statistics: inspections created in a month, old (text) and numbered (Timestamp) alike', () => {
-  const list = [oldRec('a', 'Closed'), num('b', 'closed'), num('c', 'cancelled'), num('d', 'closed', { kind: 'audit' }), num('e', 'closed', { created_at: ts(Date.UTC(2026, 9, 1)) }), oldRec('f', 'Closed', { created_at: undefined })];
+  const list = [oldRec('a', 'Closed'), num('b', 'closed'), num('c', 'cancelled'), num('d', 'closed', { kind: 'audit' }), num('e', 'closed', { created_at: ts(Date.UTC(2026, 9, 15, 12)) }), oldRec('f', 'Closed', { created_at: undefined })];
   assert.equal(inspectionsInMonth(list, 10, 2026), 2);
   assert.equal(inspectionsInMonth(list, 9, 2026), 1);
   assert.equal(inspectionsInMonth(list, 10, 2025), 0);

@@ -9,6 +9,7 @@ import {
   XCircle, MinusCircle, ChevronRight, Scale,
   Globe, BookOpen, Shield, Calendar, User
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 // Types now live in types.ts as LegalComplianceItem/Status/Category (kept
 // here as local aliases so the rest of this file doesn't need renaming).
@@ -74,7 +75,7 @@ const ComplianceCreationModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
         <header className="p-5 border-b dark:border-dark-border flex justify-between items-center">
           <h2 className="text-lg font-bold dark:text-white">Add Regulation</h2>
@@ -133,7 +134,7 @@ const ComplianceCreationModal: React.FC<{
           <Button onClick={handleSave}>Add Regulation</Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 
@@ -150,7 +151,7 @@ const ComplianceDetailModal: React.FC<{
   const reviewDays = daysUntil(item.next_review);
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-6 border-b dark:border-dark-border flex justify-between items-start flex-shrink-0">
           <div>
@@ -204,7 +205,7 @@ const ComplianceDetailModal: React.FC<{
           <Button onClick={() => { onUpdate({ ...item, compliance_status: status, evidence, notes, last_assessed: new Date().toISOString().split('T')[0] }); onClose(); }}>Save Assessment</Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

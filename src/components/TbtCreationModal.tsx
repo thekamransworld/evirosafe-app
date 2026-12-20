@@ -5,6 +5,7 @@ import { generateTbtContent } from '../services/geminiService';
 import { tbtTopicsLibrary } from '../config';
 import { FormField } from './ui/FormField';
 import { useToast } from './ui/Toast';
+import { ModalPortal } from './ModalPortal';
 
 interface TbtCreationModalProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export const TbtCreationModal: React.FC<TbtCreationModalProps> = ({ isOpen, onCl
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -222,6 +223,6 @@ export const TbtCreationModal: React.FC<TbtCreationModalProps> = ({ isOpen, onCl
           <Button onClick={handleSubmit}>Create TBT</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

@@ -14,6 +14,7 @@ import { uploadFileToCloud } from '../services/storageService';
 import { generateSafetyReport } from '../services/geminiService';
 import { useToast } from './ui/Toast';
 import { WitnessSection, TimelineSection } from './reporting/InvestigationHelpers';
+import { ModalPortal } from './ModalPortal';
 
 interface ReportCreationModalProps {
   isOpen: boolean;
@@ -239,7 +240,7 @@ export const ReportCreationModal: React.FC<ReportCreationModalProps> = ({ isOpen
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -397,6 +398,6 @@ export const ReportCreationModal: React.FC<ReportCreationModalProps> = ({ isOpen
             </Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

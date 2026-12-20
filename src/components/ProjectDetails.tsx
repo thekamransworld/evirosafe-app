@@ -20,6 +20,7 @@ import {
   List
 } from 'lucide-react';
 import { countable, timelineEntry } from '../lib/inspections/compat';
+import { ModalPortal } from './ModalPortal';
 
 interface ProjectDetailsProps {
   project: Project;
@@ -679,7 +680,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
       )}
 
       {showAssignMember && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={() => setShowAssignMember(false)}>
+        <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-[60] flex justify-center items-center p-4" onClick={() => setShowAssignMember(false)}>
           <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b dark:border-dark-border">
               <h3 className="text-xl font-bold text-gray-900 dark:text-white">Assign Team Member</h3>
@@ -729,7 +730,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
               <Button variant="secondary" onClick={() => setShowAssignMember(false)}>Close</Button>
             </div>
           </div>
-        </div>
+        </div></ModalPortal>
       )}
     </div>
   );

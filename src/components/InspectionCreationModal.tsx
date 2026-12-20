@@ -6,6 +6,7 @@ import {
   X, Check, AlertTriangle, Upload, 
   ChevronRight, Building, Calendar, Shield, Users
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 // ================================
 // GLOBAL / INTERNATIONAL INSPECTION SETUP
@@ -264,7 +265,7 @@ export const InspectionCreationModal: React.FC<{
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-gray-200 dark:border-gray-800" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -600,6 +601,6 @@ export const InspectionCreationModal: React.FC<{
           </div>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

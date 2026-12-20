@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { User } from '../../types';
 import { Button } from './Button';
 import { sendDocumentEmail } from '../../services/emailService';
+import { ModalPortal } from '../ModalPortal';
 
 interface EmailModalProps {
     isOpen: boolean;
@@ -52,7 +53,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({ isOpen, onClose, documen
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center p-4 print:hidden" onClick={handleClose}>
+        <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center p-4 print:hidden" onClick={handleClose}>
             <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-2xl" onClick={e => e.stopPropagation()}>
                 {isSent ? (
                     <div className="p-12 text-center">
@@ -88,7 +89,7 @@ export const EmailModal: React.FC<EmailModalProps> = ({ isOpen, onClose, documen
                     </>
                 )}
             </div>
-        </div>
+        </div></ModalPortal>
     );
 };
 

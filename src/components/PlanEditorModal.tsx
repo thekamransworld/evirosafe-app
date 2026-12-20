@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import ReactMarkdown from 'react-markdown';
 import { useToast } from './ui/Toast'; // Import Toast for feedback
 import { FileText as FileTextIcon, X as CloseIcon, Paperclip as PaperClipIcon, Plus } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface PlanEditorModalProps {
   plan: Plan;
@@ -88,7 +89,7 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({ plan, onClose,
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-gray-100 dark:bg-black rounded-xl shadow-2xl w-full max-w-7xl h-[95vh] flex flex-col overflow-hidden border border-gray-200 dark:border-gray-800" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -232,6 +233,6 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({ plan, onClose,
             </div>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

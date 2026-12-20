@@ -3,6 +3,7 @@ import { X, Upload, Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { uploadFileToCloud } from '../../services/storageService';
 import type { ControlledDocument, DocCategory } from '../../types';
+import { ModalPortal } from '../ModalPortal';
 
 const CATEGORY_OPTIONS: { value: DocCategory; label: string }[] = [
   { value: 'policy',           label: 'Policy' },
@@ -84,7 +85,7 @@ export const DocumentCreationModal: React.FC<DocumentCreationModalProps> = ({ is
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={handleClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={handleClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-6 border-b dark:border-dark-border flex justify-between items-start flex-shrink-0">
           <div>
@@ -148,6 +149,6 @@ export const DocumentCreationModal: React.FC<DocumentCreationModalProps> = ({ is
           </Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

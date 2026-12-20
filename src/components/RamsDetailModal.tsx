@@ -7,6 +7,7 @@ import { RiskMatrixDisplay } from './RiskMatrixDisplay';
 import { useAppContext } from '../contexts';
 import { ActionsBar } from './ui/ActionsBar';
 import { EmailModal } from './ui/EmailModal';
+import { ModalPortal } from './ModalPortal';
 
 interface RamsDetailModalProps {
   rams: RamsType;
@@ -106,7 +107,7 @@ export const RamsDetailModal: React.FC<RamsDetailModalProps> = ({ rams, onClose,
 
   return (
     <>
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-lg shadow-2xl w-full max-w-6xl h-[95vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <header className="p-4 border-b dark:border-dark-border flex justify-between items-center flex-shrink-0">
           <div>
@@ -179,7 +180,7 @@ export const RamsDetailModal: React.FC<RamsDetailModalProps> = ({ rams, onClose,
             <WorkflowActions status={rams.status} onAction={(newStatus, reason) => onStatusChange(rams.id, newStatus, reason)} />
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
     <EmailModal 
         isOpen={isEmailModalOpen}
         onClose={() => setIsEmailModalOpen(false)}

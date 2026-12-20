@@ -11,6 +11,7 @@ import {
   MessageSquare, Camera, ChevronDown, ChevronUp,
   AlertTriangle, FileText, Users, Calendar
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface InspectionConductModalProps {
   isOpen: boolean;
@@ -170,11 +171,11 @@ export const InspectionConductModal: React.FC<InspectionConductModalProps> = (pr
     if (!isOpen || !template) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-start p-4 overflow-y-auto" onClick={onClose}>
-      <div className="bg-white dark:bg-dark-card rounded-xl shadow-2xl w-full max-w-5xl my-8 flex flex-col" onClick={e => e.stopPropagation()}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-2 sm:p-4" onClick={onClose}>
+      <div className="bg-white dark:bg-dark-card rounded-xl shadow-2xl w-full max-w-5xl max-h-full flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
-        <header className="p-5 border-b dark:border-dark-border bg-white dark:bg-dark-card rounded-t-xl sticky top-0 z-10 flex justify-between items-center">
+        <header className="p-4 sm:p-5 border-b dark:border-dark-border bg-white dark:bg-dark-card rounded-t-xl shrink-0 flex justify-between items-center">
              <div>
                 <div className="flex items-center gap-2">
                     <h2 className="text-xl font-bold text-gray-900 dark:text-white">{inspection.title}</h2>
@@ -189,7 +190,7 @@ export const InspectionConductModal: React.FC<InspectionConductModalProps> = (pr
             </button>
         </header>
 
-        <main className="p-6 space-y-8">
+        <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-8">
             
             {/* Phase Progress Indicator */}
             <PhaseProgress currentPhase={currentPhase} />
@@ -415,7 +416,7 @@ export const InspectionConductModal: React.FC<InspectionConductModalProps> = (pr
         </main>
         
         {/* Footer Actions */}
-        <footer className="p-5 border-t dark:border-dark-border bg-gray-50 dark:bg-dark-card rounded-b-xl flex justify-between items-center sticky bottom-0">
+        <footer className="p-4 sm:p-5 border-t dark:border-dark-border bg-gray-50 dark:bg-dark-card rounded-b-xl shrink-0 flex justify-between items-center">
             <Button variant="secondary" onClick={onClose}>Close</Button>
             <div className="space-x-3">
                 {!isSubmitted && <Button variant="secondary" onClick={() => onUpdate(currentInspection, 'save')}>Save Draft</Button>}
@@ -432,6 +433,6 @@ export const InspectionConductModal: React.FC<InspectionConductModalProps> = (pr
             </div>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

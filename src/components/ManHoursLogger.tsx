@@ -7,6 +7,7 @@ import { Plus, Clock, Users, TrendingUp, Calendar, X, ChevronDown } from 'lucide
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 import type { ManHoursEntry } from '../types';
+import { ModalPortal } from './ModalPortal';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -75,7 +76,7 @@ const NewEntryModal: React.FC<{
   const totalHours = (parseFloat(form.hours_worked) || 0) + (parseFloat(form.contractor_hours) || 0);
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
         <header className="p-6 border-b dark:border-dark-border flex justify-between items-center">
           <h2 className="text-lg font-bold text-gray-900 dark:text-white">Log Man Hours</h2>
@@ -133,7 +134,7 @@ const NewEntryModal: React.FC<{
           <Button onClick={handleSave}>Save Entry</Button>
         </footer>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

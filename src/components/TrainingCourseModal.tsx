@@ -5,6 +5,7 @@ import { Button } from './ui/Button';
 import { generateCourseContent } from '../services/geminiService';
 import { Sparkles } from 'lucide-react';
 import { useToast } from './ui/Toast';
+import { ModalPortal } from './ModalPortal';
 
 interface TrainingCourseModalProps {
   isOpen: boolean;
@@ -85,7 +86,7 @@ export const TrainingCourseModal: React.FC<TrainingCourseModalProps> = ({ isOpen
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b dark:border-gray-800 flex justify-between items-center">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Manage Training Courses</h3>
@@ -155,6 +156,6 @@ export const TrainingCourseModal: React.FC<TrainingCourseModalProps> = ({ isOpen
           <Button onClick={handleAddCourse}>Add New Course</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

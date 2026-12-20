@@ -5,6 +5,7 @@ import {
   Briefcase, Calendar, Users, ShieldAlert, 
   CheckCircle, ArrowRight, ArrowLeft, X 
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface ProjectCreationModalProps {
   isOpen: boolean;
@@ -114,8 +115,8 @@ export const ProjectCreationModal: React.FC<ProjectCreationModalProps> = ({ isOp
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh]">
+    <ModalPortal><div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex justify-center items-center p-4">
+      <div className="text-slate-100 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh]">
         
         {/* Header */}
         <div className="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-900 rounded-t-2xl">
@@ -354,7 +355,7 @@ export const ProjectCreationModal: React.FC<ProjectCreationModalProps> = ({ isOp
           )}
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

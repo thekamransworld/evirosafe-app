@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Project, PlanType, PlanContentSection } from '../types';
 import { Button } from './ui/Button';
 import { planTypes, planTemplates } from '../config';
+import { ModalPortal } from './ModalPortal';
 
 interface PlanCreationModalProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export const PlanCreationModal: React.FC<PlanCreationModalProps> = ({ isOpen, on
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center p-4" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex justify-center items-center p-4" onClick={onClose}>
       <div className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b dark:border-dark-border">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Create New Plan</h3>
@@ -107,6 +108,6 @@ export const PlanCreationModal: React.FC<PlanCreationModalProps> = ({ isOpen, on
           <Button onClick={handleSubmit}>Create Plan</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

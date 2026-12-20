@@ -8,6 +8,7 @@ import { OrganizationDetails } from './OrganizationDetails';
 import {
   Plus, Search, Building2, X, Globe, Users, Briefcase, MapPin,
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 const STATUS_CFG: Record<string, { color: string; bg: string; label: string }> = {
   active:    { color: '#10b981', bg: 'rgba(16,185,129,0.1)', label: 'Active' },
@@ -51,7 +52,7 @@ const AddOrgModal: React.FC<{ onClose: () => void; onCreate: (data: any) => void
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)' }}>
+    <ModalPortal><div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)' }}>
       <div className="giq-card w-full max-w-md p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Add Organization</h2>
@@ -96,7 +97,7 @@ const AddOrgModal: React.FC<{ onClose: () => void; onCreate: (data: any) => void
           </button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

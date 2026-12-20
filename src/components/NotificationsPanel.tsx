@@ -6,6 +6,7 @@ import { Button } from './ui/Button';
 import { Bell, Check, Trash2 } from 'lucide-react';
 import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { ModalPortal } from './ModalPortal';
 
 interface NotificationsPanelProps {
   onClose: () => void;
@@ -32,7 +33,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({ onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
       <div className="w-full max-w-md h-full bg-white dark:bg-slate-900 shadow-2xl border-l dark:border-slate-800 flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* Header */}
@@ -106,6 +107,6 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({ onClose 
           <Button variant="secondary" className="w-full" onClick={onClose}>Close</Button>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };

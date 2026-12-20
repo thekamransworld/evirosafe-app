@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import { useAppContext } from '../../contexts';
 import { useDataContext } from '../../contexts';
+import { ModalPortal } from '../ModalPortal';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Generic wizard engine types
@@ -209,7 +210,7 @@ const WizardShell: React.FC<WizardShellProps> = ({
   const StepIcon = step.icon;
 
   return (
-    <div style={{
+    <ModalPortal><div style={{
       position: 'fixed', inset: 0, zIndex: 100,
       background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -353,7 +354,7 @@ const WizardShell: React.FC<WizardShellProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div></ModalPortal>
   );
 };
 

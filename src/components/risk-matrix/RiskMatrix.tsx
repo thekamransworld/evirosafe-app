@@ -47,6 +47,7 @@ import { useAppContext } from '../../contexts';
 type RiskLevel = 'Extreme' | 'High' | 'Medium' | 'Low' | 'Negligible';
 type HazardStatus = 'Open' | 'Controlled' | 'Residual' | 'Accepted' | 'Closed';
 import type { Hazard } from '../../types';
+import { ModalPortal } from '../ModalPortal';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Risk matrix configuration
@@ -552,7 +553,7 @@ export const RiskMatrix: React.FC = () => {
 
       {/* Hazard detail modal */}
       {selectedHazard && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <ModalPortal><div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-xl max-h-[85vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between p-5 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">{selectedHazard.title}</h3>
@@ -588,12 +589,12 @@ export const RiskMatrix: React.FC = () => {
               )}
             </div>
           </div>
-        </div>
+        </div></ModalPortal>
       )}
 
       {/* Add hazard form modal */}
       {showAddForm && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <ModalPortal><div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-6">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add Hazard to Matrix</h3>
@@ -610,7 +611,7 @@ export const RiskMatrix: React.FC = () => {
               onCancel={() => setShowAddForm(false)}
             />
           </div>
-        </div>
+        </div></ModalPortal>
       )}
 
       {/* All hazards table */}

@@ -26,6 +26,7 @@ import { effectiveStatus } from '../lib/ptw/validity';
 import { splitLocalInput } from '../lib/ptw/payload';
 import { downloadPermitPdf } from '../lib/ptw/permitPdf';
 import { getPublicBaseUrl } from '../lib/certificates';
+import { ModalPortal } from './ModalPortal';
 
 interface PtwDetailModalProps {
   /** The LIVE permit (from the permit list), not a snapshot. */
@@ -547,7 +548,7 @@ export const PtwDetailModal: React.FC<PtwDetailModalProps> = ({ ptw, onClose, in
 
   return (
     <>
-      <div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-2 md:p-4" onClick={onClose} aria-modal="true" role="dialog" aria-labelledby="ptw-title">
+      <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-40 flex justify-center items-center p-2 md:p-4" onClick={onClose} aria-modal="true" role="dialog" aria-labelledby="ptw-title">
         <div id="ptw-printable-area" className="bg-white dark:bg-dark-card rounded-lg shadow-2xl w-full max-w-7xl h-[96vh] md:h-[95vh] flex flex-col" onClick={e => e.stopPropagation()}>
           <header className="p-3 md:p-4 border-b dark:border-dark-border flex justify-between items-start md:items-center flex-shrink-0 print:hidden gap-2">
             <div>
@@ -626,7 +627,7 @@ export const PtwDetailModal: React.FC<PtwDetailModalProps> = ({ ptw, onClose, in
             {canDelete && <button type="button" onClick={remove} className="text-xs text-red-600 underline" data-testid="delete-permit">{isLegacy ? 'Delete this old permit' : 'Delete this draft'}</button>}
           </footer>
         </div>
-      </div>
+      </div></ModalPortal>
 
       <EmailModal
         isOpen={isEmailModalOpen}

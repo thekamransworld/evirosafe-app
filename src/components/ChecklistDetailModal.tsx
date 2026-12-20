@@ -3,6 +3,7 @@ import type { ChecklistTemplate, Organization, Project, User } from '../types';
 import { Button } from './ui/Button';
 import { useAppContext } from '../contexts';
 import { X, Printer, Download } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 
 interface ChecklistDetailModalProps {
   template: ChecklistTemplate;
@@ -27,7 +28,7 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({ temp
   }
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-start p-4 print:p-0" onClick={onClose}>
+    <ModalPortal><div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex justify-center items-start p-4 print:p-0" onClick={onClose}>
         <div id="printable-checklist" className="bg-white dark:bg-dark-card rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col print:max-h-full print:shadow-none print:border-none" onClick={e => e.stopPropagation()}>
           <div className="p-4 flex justify-between items-center border-b dark:border-dark-border print:hidden">
             <h2 className="text-xl font-bold text-gray-900 dark:text-white">Checklist Preview</h2>
@@ -93,6 +94,6 @@ export const ChecklistDetailModal: React.FC<ChecklistDetailModalProps> = ({ temp
           #printable-checklist { position: absolute; left: 0; top: 0; width: 100%; color: black !important; background: white !important; }
         }
       `}</style>
-    </div>
+    </div></ModalPortal>
   );
 };
