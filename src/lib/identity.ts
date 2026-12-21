@@ -16,3 +16,11 @@ export function canGrantRole(actorRole: string | null | undefined, targetRole: s
 
 /** The same rule read the other way: may this person change or remove the record of someone who has `targetRole`? */
 export const canManageUserRecord = canGrantRole;
+
+/**
+ * May someone with `role` create or remove an organisation? The platform ADMIN only (firestore.rules, the organizations block): an
+ * organisation's own administrator runs one, and may change its profile, but does not make or remove it.
+ */
+export function canCreateOrganization(role: string | null | undefined): boolean {
+  return role === PLATFORM_ROLE;
+}

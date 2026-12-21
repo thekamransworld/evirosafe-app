@@ -41,6 +41,7 @@ import { useIncidentsController, type IncidentsController } from './hooks/useInc
 import {
   closeSessionAndIssueCertificates, issueCertificatesForSession, issueCertificateForExistingRecord, revokeCertificate, describeCertificateError,
 } from './services/certificateService';
+import { chooseAdminOrg, forgetAdminOrgId, readAdminOrgId, workingOrgId } from './lib/adminOrgSwitch';
 
 // --- APP CONTEXT ---
 type InvitedUser = { name: string; email: string; role: User['role']; org_id: string };
@@ -115,8 +116,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Keep activeOrg in sync with whichever org the switcher has selected
           // (or the admin's own org if nothing's selected) — otherwise it stays
           // stuck on whatever organizations[0] happened to default to.
-          const overrideOrgId = localStorage.getItem('adminActiveOrgId');
-          const targetOrg = allOrgs.find(o => o.id === (overrideOrgId || myOrgId));
+          // A choice that points at an organisation that is gone is dropped here: it would leave every list empty.
+          const choice = chooseAdminOrg({ remembered: readAdminOrgId(), ownOrgId: myOrgId, knownOrgIds: allOrgs.map(o => o.id) });
+          if (choice.forget) forgetAdminOrgId();
+          const targetOrg = allOrgs.find(o => o.id === choice.orgId);
           if (targetOrg) setActiveOrg(targetOrg);
         } else {
           const orgSnap = await getDoc(doc(db, 'organizations', myOrgId));
@@ -674,8 +677,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // org switcher. This lives in localStorage, completely separate from
           // their actual account — switching never touches their real org_id,
           // unlike the manual Firestore edits this replaces.
-          const adminOverrideOrgId = myRole === 'ADMIN' ? localStorage.getItem('adminActiveOrgId') : null;
-          const myOrgId = adminOverrideOrgId || resolvedOrgId;
+          // (lib/adminOrgSwitch.ts: only for the platform ADMIN, and only while the chosen organisation still exists)
+          const myOrgId = await workingOrgId({
+            role: myRole, ownOrgId: resolvedOrgId,
+            orgExists: async (id) => (await getDoc(doc(db, 'organizations', id))).exists(),
+          });
+          const adminOverrideOrgId = myRole === 'ADMIN' && myOrgId !== resolvedOrgId ? myOrgId : null; // managing an organisation other than their own
           const isProjectRestricted = myRole != null && !['ADMIN', 'ORG_ADMIN'].includes(myRole);
           // Confirmed from types.ts: exactly these collections carry a project_id
           // field. Everything else (training catalog, chemicals register, legal

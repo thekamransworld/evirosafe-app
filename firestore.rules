@@ -155,6 +155,12 @@ service cloud.firestore {
         && (myRole() == 'ADMIN' || resource.data.get('role', null) != 'ADMIN');
     }
 
+    // The fields an organisation's own administrator may change: how the organisation presents itself. Never its id, slug,
+    // domain, status, plan, metrics or creation date: those are the platform ADMIN's.
+    function orgProfileOnly(before, after) {
+      return after.diff(before).affectedKeys().hasOnly(['name', 'timezone', 'primaryLanguage', 'secondaryLanguages', 'branding', 'industry', 'country', 'contact_details', 'operational_details']);
+    }
+
     function myProjectIds() {
       return myPointer().get('project_ids', []);
     }
@@ -186,12 +192,14 @@ service cloud.firestore {
     // every organization, not just their own.
     match /organizations/{orgId} {
       allow read: if isSignedIn() && (myRole() == 'ADMIN' || orgId == myOrgId());
-      // Creating an organisation takes an administrator. It used to be open to anyone signed in (a bootstrap path), but
-      // nothing in the app bootstraps that way: a person can only sign up into an invite, and an invite needs an
-      // administrator, so the first administrator of a new deployment is made in the console. Update and delete
-      // require being an admin of that specific org, or the platform-level ADMIN role.
-      allow create: if isAdmin();
-      allow update, delete: if isAdmin() && (myRole() == 'ADMIN' || orgId == myOrgId());
+      // Only the platform ADMIN creates or deletes an organisation. An organisation's own administrator (ORG_ADMIN) could
+      // once do both: delete the organisation they run (nothing cascades, so its people and records are orphaned), create
+      // organisations they cannot belong to, or give their own a plan, seats or an active status. The first administrator of
+      // a new deployment is made in the console (a person can only sign up into an invite, and an invite needs an administrator).
+      allow create, delete: if isSignedIn() && myRole() == 'ADMIN';
+      // Update: the platform ADMIN changes anything. An ORG_ADMIN changes the profile of their own organisation (orgProfileOnly).
+      allow update: if isSignedIn() && (myRole() == 'ADMIN'
+        || (myRole() == 'ORG_ADMIN' && orgId == myOrgId() && orgProfileOnly(resource.data, request.resource.data)));
     }
 
     // ---- Every other collection: same rule, org_id must match ----

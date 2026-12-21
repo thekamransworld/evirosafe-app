@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, type Op } from './helpers/rulesSim';
 import { rules } from './helpers/ptwFixtures';
-import { canGrantRole, canManageUserRecord } from '../src/lib/identity';
+import { canCreateOrganization, canGrantRole, canManageUserRecord } from '../src/lib/identity';
 
 import { FUNCS, IDENTITY, MATCHES, REAL, blocksOf, functionText, generatedRanges, parseMatch } from './helpers/identityRules';
 
@@ -81,6 +81,10 @@ test('firestore.rules: one block each for the pointer, the users and the organis
   }
   assert.ok(!/allow read, write: if isSignedIn\(\) && request\.auth\.uid == uid/.test(REAL), 'the pointer is writable by its owner with no checks again');
   const orgs = parseMatch('organizations');
+  for (const op of ['create', 'delete']) {
+    const expr = orgs.allows.find(a => a.ops.includes(op))?.expr ?? '';
+    assert.ok(expr.includes("myRole() == 'ADMIN'") && !/isAdmin\(\)|ORG_ADMIN/.test(expr), `organisations: ${op} must be the platform ADMIN's alone (an organisation's own administrator could remove the organisation they run)`);
+  }
   assert.notEqual(orgs.allows.find(a => a.ops.includes('create'))?.expr, 'isSignedIn()', 'any signed-in person can create an organisation again');
 });
 
@@ -328,19 +332,89 @@ test('removing a record: administrators of the organisation; an ADMIN\'s record 
 
 // ─── the organisations ─────────────────────────────────────────────────────
 
-test('organisations: created by an administrator; changed and removed by an administrator of that organisation or the platform ADMIN', () => {
+test('organisations: only the platform ADMIN creates or removes one; the administrator of an organisation can rename it, nobody else changes anything', () => {
   for (const actor of ROLES) {
     const w = newWorld();
-    assert.equal(accepts(w, uidOf(actor), putOrg('org_new', { id: 'org_new', name: 'New', status: 'active' })), isAdminRole(actor), `${actor} creating an organisation`);
-    assert.equal(accepts(w, uidOf(actor), putOrg(ORG, { id: ORG, name: 'Renamed', status: 'active' })), isAdminRole(actor), `${actor} changing their organisation`);
-    assert.equal(accepts(w, uidOf(actor), delOrg(ORG)), isAdminRole(actor), `${actor} removing their organisation`);
+    assert.equal(accepts(w, uidOf(actor), putOrg('org_new', { id: 'org_new', name: 'New', status: 'active' })), actor === 'ADMIN', `${actor} creating an organisation`);
+    assert.equal(accepts(w, uidOf(actor), putOrg(ORG, { id: ORG, name: 'Renamed', status: 'active' })), isAdminRole(actor), `${actor} renaming their organisation`);
+    assert.equal(accepts(w, uidOf(actor), delOrg(ORG)), actor === 'ADMIN', `${actor} removing their organisation`);
     assert.equal(accepts(w, uidOf(actor), putOrg(OTHER, { id: OTHER, name: 'Renamed', status: 'active' })), actor === 'ADMIN', `${actor} changing another organisation`);
+    assert.equal(accepts(w, uidOf(actor), delOrg(OTHER)), actor === 'ADMIN', `${actor} removing another organisation`);
   }
   const w = newWorld();
-  assert.equal(accepts(w, 'uid-o2-ORG_ADMIN', putOrg(OTHER, { id: OTHER, name: 'Renamed', status: 'active' })), true, 'the administrator of org2 changing org2');
+  assert.equal(accepts(w, 'uid-o2-ORG_ADMIN', putOrg(OTHER, { id: OTHER, name: 'Renamed', status: 'active' })), true, 'the administrator of org2 renaming org2');
   assert.equal(accepts(w, 'uid-o2-ORG_ADMIN', putOrg(ORG, { id: ORG, name: 'Renamed', status: 'active' })), false, 'the administrator of org2 changing org1');
+  assert.equal(accepts(w, 'uid-o2-ORG_ADMIN', delOrg(OTHER)), false, 'the administrator of org2 removing org2');
   assert.equal(accepts(w, null, putOrg('org_new', { id: 'org_new' })), false, 'signed out');
   assert.equal(accepts(w, 'uid-new', putOrg('org_new', { id: 'org_new' })), false, 'a signed-in account with no pointer yet');
+});
+
+// A whole organisation document, as the app writes one, so every forged write below is an honest write plus ONE change.
+const FULL_ORG: Record<string, any> = {
+  id: ORG, name: 'One', slug: 'one', domain: 'one.example.test', status: 'active', timezone: 'Asia/Riyadh', primaryLanguage: 'en',
+  secondaryLanguages: ['ar'], branding: { logoUrl: '', primaryColor: '#123456' }, industry: 'Construction', country: 'SA',
+  created_at: '2026-01-01T00:00:00.000Z',
+  contact_details: { phone: '', email: '', address: '', website: '', contact_person: '' },
+  operational_details: { timezone: 'Asia/Riyadh', working_hours: '07:00-17:00', holidays: [], emergency_contacts: [] },
+  safety_metrics: { incident_rate: 0, safety_score: 50, last_audit_date: '', compliance_level: 'Medium' },
+  subscription: { plan: 'Free', seats: 10, renewal_date: '', features: [] },
+};
+const CHANGE: Record<string, any> = {
+  name: 'Renamed', timezone: 'Europe/London', primaryLanguage: 'ar', secondaryLanguages: ['en', 'ur'],
+  branding: { logoUrl: 'https://logo.example.test/l.png', primaryColor: '#ffffff' }, industry: 'Mining', country: 'AE',
+  contact_details: { phone: '1', email: 'a@example.test', address: 'x', website: 'x', contact_person: 'x' },
+  operational_details: { timezone: 'Europe/London', working_hours: '08:00-16:00', holidays: ['x'], emergency_contacts: [] },
+  id: 'org_other', slug: 'renamed', domain: 'other.example.test', status: 'suspended', created_at: '2030-01-01T00:00:00.000Z',
+  safety_metrics: { incident_rate: 0, safety_score: 100, last_audit_date: '', compliance_level: 'Excellent' },
+  subscription: { plan: 'Enterprise', seats: 9999, renewal_date: '2099-01-01', features: ['all'] },
+};
+const PROFILE = ['name', 'timezone', 'primaryLanguage', 'secondaryLanguages', 'branding', 'industry', 'country', 'contact_details', 'operational_details'];
+const PLATFORM = ['id', 'slug', 'domain', 'status', 'created_at', 'safety_metrics', 'subscription'];
+function fullWorld(): World { const w = newWorld(); w.seed(`/organizations/${ORG}`, { ...FULL_ORG }); return w; }
+
+test('organisations: the administrator of an organisation changes each profile field of it', () => {
+  const w = fullWorld();
+  for (const f of PROFILE) assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, [f]: CHANGE[f] })), true, `ORG_ADMIN changing ${f}`);
+  assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, ...Object.fromEntries(PROFILE.map(f => [f, CHANGE[f]])) })), true, 'all of them at once');
+});
+
+test('organisations: the administrator of an organisation cannot change the plan, the status or any other platform field, alone or next to a legitimate edit', () => {
+  const w = fullWorld();
+  for (const f of PLATFORM) {
+    assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, [f]: CHANGE[f] })), false, `ORG_ADMIN changing only ${f}`);
+    assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, name: 'Renamed', [f]: CHANGE[f] })), false, `ORG_ADMIN renaming and also changing ${f}`);
+    const { [f]: _gone, ...without } = FULL_ORG;
+    assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...without, name: 'Renamed' })), false, `ORG_ADMIN renaming and also removing ${f}`);
+  }
+  assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, name: 'Renamed', is_premium: true })), false, 'a field that does not exist yet');
+  // The plan one part at a time: raising the seats is the same as replacing the plan.
+  for (const part of ['plan', 'seats', 'features', 'renewal_date']) {
+    assert.equal(accepts(w, uidOf('ORG_ADMIN'), putOrg(ORG, { ...FULL_ORG, subscription: { ...FULL_ORG.subscription, [part]: CHANGE.subscription[part] } })), false, `ORG_ADMIN changing the plan's ${part}`);
+  }
+});
+
+test('organisations: the platform ADMIN creates one, changes every field of one and removes one', () => {
+  const w = fullWorld();
+  assert.equal(accepts(w, uidOf('ADMIN'), putOrg('org_new', { ...FULL_ORG, id: 'org_new' })), true, 'create');
+  for (const f of [...PROFILE, ...PLATFORM]) assert.equal(accepts(w, uidOf('ADMIN'), putOrg(ORG, { ...FULL_ORG, [f]: CHANGE[f] })), true, `ADMIN changing ${f}`);
+  assert.equal(accepts(w, uidOf('ADMIN'), delOrg(ORG)), true, 'remove their own');
+  assert.equal(accepts(w, uidOf('ADMIN'), delOrg(OTHER)), true, 'remove another');
+});
+
+test('organisations: nobody below an administrator changes or removes one, whatever the write says', () => {
+  const w = fullWorld();
+  for (const r of NON_ADMIN) {
+    for (const f of [...PROFILE, ...PLATFORM]) assert.equal(accepts(w, uidOf(r), putOrg(ORG, { ...FULL_ORG, [f]: CHANGE[f] })), false, `${r} changing ${f}`);
+    assert.equal(accepts(w, uidOf(r), delOrg(ORG)), false, `${r} removing it`);
+  }
+});
+
+test('the Organizations screen offers Add Organization exactly to those the database lets create one', () => {
+  for (const actor of ROLES) {
+    assert.equal(canCreateOrganization(actor), accepts(newWorld(), uidOf(actor), putOrg('org_new', { id: 'org_new', name: 'New', status: 'active' })), `${actor}: the screen and the database disagree`);
+  }
+  assert.equal(canCreateOrganization(null), false, 'no role');
+  assert.equal(canCreateOrganization(undefined), false, 'no role (undefined)');
 });
 
 // ─── the whole picture ─────────────────────────────────────────────────────
@@ -364,7 +438,6 @@ test('escalation: every way a person might try to become a platform ADMIN, from 
       ['create an organisation and make myself its administrator', putOrg('org_mine', { id: 'org_mine', name: 'Mine', status: 'active' })],
     ];
     for (const [what, op] of attempts) {
-      if (what.startsWith('create an organisation') && isAdminRole(who)) continue; // administrators may create one; it gives nobody a role
       assert.equal(accepts(w, u, op), false, `${who}: ${what}`);
     }
   }

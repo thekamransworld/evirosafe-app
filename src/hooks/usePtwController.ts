@@ -18,6 +18,7 @@ import {
   createPermit, deleteDraftPermit, expireIfDue, performTransition, savePermitContent,
   type CreateOutcome, type SaveOutcome, type TransitionOutcome,
 } from '../services/ptwService';
+import { readAdminOrgId } from '../lib/adminOrgSwitch';
 
 export interface PtwToast { success(message: string): void; error(message: string): void }
 
@@ -84,7 +85,7 @@ export function usePtwController(d: PtwControllerDeps): PtwController {
   const ptwOrgId = useMemo(() => {
     if (!identity) return null;
     // An administrator can switch organisation (the same override the data loader honours).
-    const override = identity.role === 'ADMIN' ? localStorage.getItem('adminActiveOrgId') : null;
+    const override = identity.role === 'ADMIN' ? readAdminOrgId() : null;
     return override || identity.orgId;
   }, [identity]);
 

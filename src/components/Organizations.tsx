@@ -9,6 +9,7 @@ import {
   Plus, Search, Building2, X, Globe, Users, Briefcase, MapPin,
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
+import { canCreateOrganization } from '../lib/identity';
 
 const STATUS_CFG: Record<string, { color: string; bg: string; label: string }> = {
   active:    { color: '#10b981', bg: 'rgba(16,185,129,0.1)', label: 'Active' },
@@ -163,7 +164,8 @@ export const Organizations: React.FC = () => {
     users:  usersList.length,
   }), [organizations, usersList]);
 
-  const canManage = activeUser?.role === 'ADMIN' || activeUser?.role === 'ORG_ADMIN';
+  // Only the platform ADMIN adds organisations (the database refuses everyone else); an organisation's own administrator sees theirs.
+  const canManage = canCreateOrganization(activeUser?.role);
 
   if (selectedOrg) {
     return <OrganizationDetails org={selectedOrg} onBack={() => setSelectedOrg(null)} />;

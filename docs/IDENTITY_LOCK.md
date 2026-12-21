@@ -12,8 +12,8 @@ The `users` record is the truth. Only an administrator writes its role, organisa
 | --- | --- |
 | Any person | read their own pointer; change their own profile fields (name, phone, department, preferences, avatar, anything not listed below); claim their own invite once (status becomes active, auth_uid becomes their account, name); write their pointer as an exact copy of their own record |
 | Any person, never | change id, org_id, email, role, project_ids, auth_uid or status of their own record (the claim aside); write a pointer that says more than the record, or that copies somebody else's record |
-| Organisation administrator (ORG_ADMIN) | invite into their own organisation (status invited, no account yet); change a record of their organisation, never its account link or its organisation; rewrite or delete the pointer of a person of their organisation; remove a record; create an organisation |
-| Platform ADMIN | the same in every organisation |
+| Organisation administrator (ORG_ADMIN) | invite into their own organisation (status invited, no account yet); change a record of their organisation, never its account link or its organisation; rewrite or delete the pointer of a person of their organisation; remove a record; change the profile of their own organisation (name, branding, timezone, languages, industry, country, contact and operating details), never its plan, status, slug, domain, metrics or id; never create or remove an organisation |
+| Platform ADMIN | the same in every organisation; create, change (any field) and remove organisations |
 | The ADMIN role | given, taken away, or its holder's record or pointer changed, only by a platform ADMIN. An ORG_ADMIN cannot make one. |
 
 ## Verified email
@@ -27,6 +27,16 @@ Sign-up (`startActivation` in `src/services/accountService.ts`) creates the acco
 Before this lock an administrator's pointer write (and the pointer delete on removal) was refused, because only the owner could write a pointer. A role change updated the record but not the pointer, and the app reported a failure. Now it works and takes effect at once.
 
 `AddUserModal` and `People` no longer offer the ADMIN role, or the menu for an ADMIN's record, to an ORG_ADMIN (`src/lib/identity.ts`; a test proves it matches the rules for every pair of roles).
+
+## The organisations
+
+Only the platform ADMIN creates or removes an organisation. An ORG_ADMIN changes the profile of their own organisation and nothing else (`orgProfileOnly` in `firestore.rules`: name, timezone, languages, branding, industry, country, contact and operating details), never its plan, seats, status, slug, domain, metrics, creation date or id. Before this an ORG_ADMIN could delete the organisation they run (its people and records stay behind, orphaned), un-suspend it, give it a plan, or create organisations they cannot belong to.
+
+`Organizations` shows Add Organization to the platform ADMIN only (`canCreateOrganization` in `src/lib/identity.ts`; a test proves it matches the rules for every role). The app itself never updates or deletes an organisation: removing one is done by hand in the console.
+
+The platform ADMIN's "Managing" switch is checked against the organisations that really exist on every load (`src/lib/adminOrgSwitch.ts`, the only file that knows the storage key). A choice that points at a deleted organisation is dropped and their own organisation is used, instead of lists that come back silently empty.
+
+Proven by the in-repo interpreter against the real rules text (an honest write plus one change, for every field and every role) and by 34 mutants of these rules and of the switch, all caught. Not run against real Firestore: the first real compile is `npm run dev:rules` on the test project.
 
 ## Not covered
 
@@ -53,3 +63,5 @@ Live checks, with a mailbox you can read (a plus address of your own works):
 5. Remove them: the record and the pointer are both gone (check the console).
 
 Roll back: restore the previous `firestore.rules` (`git checkout`) and deploy again. The new screens work with either rules.
+
+**Organisation rules.** No order constraint: the app writes an organisation only when the platform ADMIN adds one. Try them on the test project first (`npm run dev:rules`), then `firebase deploy --only firestore:rules`. Live check as the platform ADMIN: Organizations still lists everything and Add Organization still works. As an ORG_ADMIN there is no Add Organization button.

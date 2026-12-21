@@ -14,6 +14,7 @@ import {
   LogOut, ChevronsLeft, ChevronsRight, ChevronsUpDown, ChevronsDownUp,
 } from 'lucide-react';
 import { RETIRED_VIEWS } from '../lib/inspections/flag';
+import { rememberAdminOrgId } from '../lib/adminOrgSwitch';
 
 interface SidebarProps {
   currentView: string;
@@ -346,7 +347,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, setCurrentView, i
             <select
               value={activeOrg?.id || ''}
               onChange={(e) => {
-                localStorage.setItem('adminActiveOrgId', e.target.value);
+                rememberAdminOrgId(e.target.value);
                 window.location.reload();
               }}
               style={{

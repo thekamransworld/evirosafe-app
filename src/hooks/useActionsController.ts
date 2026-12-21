@@ -16,6 +16,7 @@ import {
   createAction, performStep, saveActionContent, subscribeActions,
   type CreateOutcome, type SaveOutcome, type StepOutcome,
 } from '../services/actionsService';
+import { readAdminOrgId } from '../lib/adminOrgSwitch';
 
 export interface ActionsToast { success(message: string): void; error(message: string): void }
 
@@ -72,7 +73,7 @@ export function useActionsController(d: ActionsControllerDeps): ActionsControlle
   const actionOrgId = useMemo(() => {
     if (!identity) return null;
     // An administrator can switch organisation (the same override the data loader honours).
-    const override = identity.role === 'ADMIN' ? localStorage.getItem('adminActiveOrgId') : null;
+    const override = identity.role === 'ADMIN' ? readAdminOrgId() : null;
     return override || identity.orgId;
   }, [identity]);
 

@@ -62,6 +62,6 @@ const ORG_SCOPED = (() => {
   return t.replace(EXISTS_GUARD, '');
 })();
 export const FUNCS = rules.functions + '\n'
-  + ['myOrgId', 'myRole', 'isAdmin', 'userOf', 'ptrCopiesUser', 'userIsAccount', 'adminMayTouchPointer', 'selfChangesOnlyProfile', 'selfActivates', 'adminChangesUser']
+  + ['myOrgId', 'myRole', 'isAdmin', 'userOf', 'ptrCopiesUser', 'userIsAccount', 'adminMayTouchPointer', 'selfChangesOnlyProfile', 'selfActivates', 'adminChangesUser', 'orgProfileOnly']
     .map(functionText).join('\n') + '\n' + ORG_SCOPED;
 export const MATCHES = IDENTITY.map(parseMatch);
