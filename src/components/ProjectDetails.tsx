@@ -20,6 +20,7 @@ import {
   List
 } from 'lucide-react';
 import { countable, timelineEntry } from '../lib/inspections/compat';
+import { hoursSoFar } from '../lib/manHours';
 import { ModalPortal } from './ModalPortal';
 
 interface ProjectDetailsProps {
@@ -266,10 +267,13 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
     ramsList, 
     trainingSessionList, 
     tbtList,
+    manHoursEntries,
     handleUpdateProject,
   } = useDataContext();
   
   const { usersList } = useAppContext();
+  // Hours come from the Man-Hours log and nowhere else (lib/manHours.ts); a project with nothing logged shows "not available".
+  const hoursTotal = useMemo(() => hoursSoFar(manHoursEntries, project.id), [manHoursEntries, project.id]);
   const [showAssignMember, setShowAssignMember] = useState(false);
   const [assignSearch, setAssignSearch] = useState('');
   
@@ -382,8 +386,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
       openReports: projectReports.filter(r => r.status !== 'closed').length,
       activePtws: projectPtws.filter(p => p.status === 'ACTIVE').length,
       pendingInspections: projectInspections.filter(i => i.status !== 'Closed').length,
-      safetyScore: 92, // Mock
-      progress: 0, // Mock
+      hoursLogged: hoursTotal.entries > 0 ? hoursTotal.hours : null,
       totalActivities: activityFeed.length,
       todayActivities: todayActivities.length,
       teamSize: projectTeam.length,
@@ -398,7 +401,7 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
         tbt: projectTbt.length
       }
     };
-  }, [projectReports, projectPtws, projectInspections, projectRams, projectTraining, projectTbt, activityFeed, projectTeam]);
+  }, [projectReports, projectPtws, projectInspections, projectRams, projectTraining, projectTbt, activityFeed, projectTeam, hoursTotal]);
 
   const projectStatus = (project.status || 'Unknown').toUpperCase();
 
@@ -456,10 +459,10 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
       {activeTab === 'Overview' && (
         <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatBox label="Team Members" value={stats.teamSize} icon={<Users className="w-6 h-6" />} color="text-blue-500" change={8} trend="up" />
-                <StatBox label="Total Activities" value={stats.totalActivities} icon={<ActivityIcon className="w-6 h-6" />} color="text-purple-500" change={15} trend="up" />
-                <StatBox label="Open Issues" value={stats.openReports} icon={<AlertTriangle className="w-6 h-6" />} color="text-red-500" change={2} trend="up" />
-                <StatBox label="Safety Score" value={`${stats.safetyScore}%`} icon={<ShieldAlert className="w-6 h-6" />} color="text-amber-500" change={3} trend="up" />
+                <StatBox label="Team Members" value={stats.teamSize} icon={<Users className="w-6 h-6" />} color="text-blue-500" />
+                <StatBox label="Total Activities" value={stats.totalActivities} icon={<ActivityIcon className="w-6 h-6" />} color="text-purple-500" />
+                <StatBox label="Open Issues" value={stats.openReports} icon={<AlertTriangle className="w-6 h-6" />} color="text-red-500" />
+                <StatBox label="Active Permits" value={stats.activePtws} icon={<FileText className="w-6 h-6" />} color="text-blue-500" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -646,10 +649,10 @@ export const ProjectDetails: React.FC<ProjectDetailsProps> = ({ project, onBack 
       {activeTab === 'Safety' && (
         <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <StatBox label="Safe Man Hours" value="125,000" icon={<Shield className="w-6 h-6" />} color="text-emerald-500" change={12} trend="up" />
-                <StatBox label="Active Permits" value={stats.activePtws} icon={<FileText className="w-6 h-6" />} color="text-blue-500" change={-5} trend="down" />
-                <StatBox label="Open Incidents" value={stats.openReports} icon={<AlertTriangle className="w-6 h-6" />} color="text-red-500" change={2} trend="up" />
-                <StatBox label="Safety Score" value={`${stats.safetyScore}%`} icon={<ShieldAlert className="w-6 h-6" />} color="text-amber-500" change={3} trend="up" />
+                <StatBox label="Man-Hours Logged" value={stats.hoursLogged === null ? 'not available' : Math.round(stats.hoursLogged).toLocaleString('en-US')} icon={<Shield className="w-6 h-6" />} color="text-emerald-500" />
+                <StatBox label="Active Permits" value={stats.activePtws} icon={<FileText className="w-6 h-6" />} color="text-blue-500" />
+                <StatBox label="Open Incidents" value={stats.openReports} icon={<AlertTriangle className="w-6 h-6" />} color="text-red-500" />
+                <StatBox label="Safety Score" value="not available" icon={<ShieldAlert className="w-6 h-6" />} color="text-amber-500" />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

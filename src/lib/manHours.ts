@@ -50,6 +50,10 @@ export function hoursInPeriod(entries: HoursEntry[] | null | undefined, from: Da
   return { hours: total, entries: count, workers };
 }
 
+/** Everything logged so far, for one project or (no id) for all of them. */
+export const hoursSoFar = (entries: HoursEntry[] | null | undefined, projectId?: string): HoursTotal =>
+  hoursInPeriod(entries, new Date(1970, 0, 1), new Date(9999, 11, 31), projectId);
+
 /** Hours logged in each month of a year, January first. A month with nothing logged is null, not 0. */
 export function monthlyHours(entries: HoursEntry[] | null | undefined, year: number, projectId?: string): Array<number | null> {
   const sums: Array<number | null> = Array(12).fill(null);

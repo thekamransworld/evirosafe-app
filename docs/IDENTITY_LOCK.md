@@ -38,6 +38,12 @@ The platform ADMIN's "Managing" switch is checked against the organisations that
 
 Proven by the in-repo interpreter against the real rules text (an honest write plus one change, for every field and every role) and by 34 mutants of these rules and of the switch, all caught. Not run against real Firestore: the first real compile is `npm run dev:rules` on the test project.
 
+## Isolation between organisations
+
+`tests/rules.isolation.test.ts` runs the real rules text through the interpreter for every collection (47) and every role of two organisations: no role reads, creates, changes or removes a document of another organisation. The only collections readable across organisations are `certificate_verifications` and `ptw_public`, which are get-by-code and get-by-token (random tokens made with `crypto.getRandomValues`), never a list. The shape-checked collections (reports, permits, actions, inspections, counters) refuse a minimal document from everybody, so for them the write checks show nothing; their own suites prove their scoping with real documents.
+
+**Privacy debt, pinned by the same test.** Inside one organisation these 22 collections are readable by every member whatever their role or project: `audit_logs`, `audits`, `checklist_templates`, `chemicals`, `compliance_tracking`, `contractor_companies`, `controlled_documents`, `corrective_actions`, `data_breaches`, `dsar_requests`, `emergency_drills`, `emergency_plans`, `ffd_assessments`, `legal_compliance_items`, `ppe_items`, `processing_activities`, `projects`, `rca_records`, `retention_policies`, `signs`, `training_courses`, `training_records`. Nothing is exposed while every account is staff. It matters at the first client viewer or worker account: fitness-for-duty assessments are health data, the data-subject and breach registers are personal data, and a client viewer would see every project, not only theirs. Narrowing a read changes the rules and the loader (a role that is refused a collection must not break the screen), and then the collection comes off the list in the test.
+
 ## Not covered
 
 - Verification emails go to whatever address is typed on the activation screen, sent by Firebase from its own address under its own limits. Someone can make Firebase mail an address they do not own. An uninvited person who verifies keeps an unlinked Firebase account (harmless; "Wrong address? Start over" deletes it).
