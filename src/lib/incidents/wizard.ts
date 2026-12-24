@@ -3,6 +3,7 @@
 // no location object, no details). This turns them into a proper report. Pure.
 
 import { REPORT_TYPES } from './model';
+import { localDateISO } from '../localDate';
 
 const TYPE_MAP: Record<string, (typeof REPORT_TYPES)[number]> = {
   'Near Miss': 'Near Miss',
@@ -23,7 +24,7 @@ const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
 export function wizardToContent(w: Record<string, any>): Record<string, unknown> {
   const time = s(w.incident_time) || '00:00';
-  const date = s(w.incident_date) || new Date().toISOString().slice(0, 10);
+  const date = s(w.incident_date) || localDateISO();
   const severity = Math.min(5, Math.max(1, parseInt(String(w.severity), 10) || 1));
   const immediate = [s(w.immediate_action), s(w.first_aid) ? `First aid: ${s(w.first_aid)}` : ''].filter(Boolean).join('\n');
   return {

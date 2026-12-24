@@ -57,6 +57,7 @@ interface EnvParameter {
 }
 
 import type { EnvReading } from '../../types';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Seed parameters (customisable per organisation)
@@ -130,7 +131,7 @@ const AddReadingForm: React.FC<AddReadingFormProps> = ({
   const [form, setForm] = useState({
     parameter_id: parameters[0]?.id ?? '',
     value: '',
-    reading_date: new Date().toISOString().slice(0, 10),
+    reading_date: localDateISO(),
     location: '',
     project_id: '',
     notes: '',
@@ -391,7 +392,7 @@ export const EnvironmentalMonitor: React.FC = () => {
       { key: 'exceeds_target',  label: 'Exceeds Target', format: (v) => v ? 'YES' : 'No' },
       { key: 'notes',           label: 'Notes' },
     ],
-    `environmental-readings-${new Date().toISOString().slice(0, 10)}`,
+    `environmental-readings-${localDateISO()}`,
   );
 
   const tabs = [

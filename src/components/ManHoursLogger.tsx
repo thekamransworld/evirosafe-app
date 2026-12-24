@@ -8,6 +8,7 @@ import { Plus, Clock, Users, TrendingUp, Calendar, X, ChevronDown } from 'lucide
 
 import type { ManHoursEntry } from '../types';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO, localMonthISO } from '../lib/localDate';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -43,7 +44,7 @@ const NewEntryModal: React.FC<{
   projects: { id: string; name: string }[];
 }> = ({ onClose, onSave, projects }) => {
   const { activeUser } = useAppContext();
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateISO();
   const [form, setForm] = useState({
     project_id:       projects[0]?.id || '',
     log_date:         today,
@@ -164,9 +165,9 @@ export const ManHoursLogger: React.FC = () => {
 
   const stats = useMemo(() => {
     const total     = entries.reduce((s, e) => s + e.hours_worked + e.contractor_hours, 0);
-    const thisMonth = entries.filter(e => e.log_date.startsWith(new Date().toISOString().slice(0, 7)))
+    const thisMonth = entries.filter(e => e.log_date.startsWith(localMonthISO()))
                              .reduce((s, e) => s + e.hours_worked + e.contractor_hours, 0);
-    const today     = entries.find(e => e.log_date === new Date().toISOString().split('T')[0]);
+    const today     = entries.find(e => e.log_date === localDateISO());
     const avgDaily  = entries.length > 0 ? Math.round(entries.reduce((s, e) => s + e.headcount, 0) / entries.length) : 0;
     return { total, thisMonth, today: today ? today.hours_worked + today.contractor_hours : 0, avgDaily };
   }, [entries]);

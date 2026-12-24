@@ -13,6 +13,7 @@ import type {
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { useToast } from './ui/Toast';
+import { localDateISO } from '../lib/localDate';
 
 // --- ICONS ---
 const CloseIcon = (props: React.SVGProps<SVGSVGElement>) => <svg {...props} xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>;
@@ -537,7 +538,7 @@ export const InspectionReportGenerator: React.FC<{
         heightRemaining -= pageHeight;
       }
 
-      pdf.save(`inspection-report-${inspection.id}-${new Date().toISOString().split('T')[0]}.pdf`);
+      pdf.save(`inspection-report-${inspection.id}-${localDateISO()}.pdf`);
     } catch (err) {
       console.error('[InspectionReportGenerator] PDF generation failed:', err);
       toastError('Could not generate the PDF. Please try again.');

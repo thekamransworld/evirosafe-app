@@ -12,6 +12,7 @@ import {
 import { roles } from '../config';
 import { EmptyState } from './ui/EmptyState';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO, localDatePlus } from '../lib/localDate';
 
 // --- Project Creation/Edit Modal ---
 interface ProjectModalProps {
@@ -27,8 +28,8 @@ const ProjectModal: React.FC<ProjectModalProps> = ({ isOpen, onClose, onSubmit, 
         name: initialData?.name || '',
         code: initialData?.code || '',
         location: initialData?.location || '',
-        start_date: initialData?.start_date || new Date().toISOString().split('T')[0],
-        finish_date: initialData?.finish_date || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        start_date: initialData?.start_date || localDateISO(),
+        finish_date: initialData?.finish_date || localDatePlus(365),
         manager_id: initialData?.manager_id || '',
         type: initialData?.type || 'Construction'
     });

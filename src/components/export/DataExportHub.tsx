@@ -50,6 +50,7 @@ import { calculateKpiSnapshot } from '../../lib/kpiCalculations';
 import { countsInStatistics } from '../../lib/incidents/model';
 import { hoursInPeriod } from '../../lib/manHours';
 import { countable, exportRow } from '../../lib/inspections/compat';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -464,7 +465,7 @@ export const DataExportHub: React.FC = () => {
 
   const runExport = useCallback(async (module: ExportModule, fmt: ExportFormat): Promise<number> => {
     const rows    = module.getData(exportCtx);
-    const filename = `${module.id}-${period.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
+    const filename = `${module.id}-${period.toLowerCase()}-${localDateISO()}`;
     const orgName  = exportCtx.orgName;
 
     switch (fmt) {

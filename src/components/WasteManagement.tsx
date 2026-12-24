@@ -10,6 +10,7 @@ import {
   AlertTriangle, Droplets, Zap, Leaf
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO } from '../lib/localDate';
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -42,7 +43,7 @@ const NewWasteModal: React.FC<{ onClose: () => void; onSave: (r: WasteRecord) =>
   const { activeUser, activeOrg } = useAppContext();
   const { projects } = useDataContext();
   const [form, setForm] = useState({
-    waste_date: new Date().toISOString().split('T')[0],
+    waste_date: localDateISO(),
     waste_type: 'general' as WasteType, description: '',
     quantity: '', unit: 'kg', disposal_method: 'landfill' as DisposalMethod,
     disposal_contractor: '', manifest_number: '', notes: '',

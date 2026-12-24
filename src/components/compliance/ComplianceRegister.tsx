@@ -21,6 +21,7 @@ import {
 import { useAppContext, useDataContext } from '../../contexts';
 import { exportCompliancePdf } from '../../lib/exportUtils';
 import { useToast } from '../ui/Toast';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -252,7 +253,7 @@ export const ComplianceRegister: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `compliance-register-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `compliance-register-${localDateISO()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

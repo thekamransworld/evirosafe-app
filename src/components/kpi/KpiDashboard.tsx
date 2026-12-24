@@ -43,6 +43,7 @@ import { useAppContext } from '../../contexts';
 import { summarize, ymd } from '../../lib/actions/overdue';
 import type { Report } from '../../types';
 import { closedInspections } from '../../lib/inspections/compat';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -308,7 +309,7 @@ export const KpiDashboard: React.FC<KpiDashboardProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kpi-snapshot-${period.toLowerCase()}-${new Date().toISOString().slice(0,10)}.csv`;
+    a.download = `kpi-snapshot-${period.toLowerCase()}-${localDateISO()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

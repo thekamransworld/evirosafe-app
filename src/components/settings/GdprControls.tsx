@@ -15,6 +15,7 @@ type LegalBasis    = 'Consent' | 'Contract' | 'Legal Obligation' | 'Vital Intere
 type RetentionUnit = 'days' | 'months' | 'years';
 type Tab = 'requests' | 'consent' | 'retention' | 'processing' | 'breaches';
 import type { DataRequest, RetentionPolicy, ProcessingActivity, DataBreach } from '../../types';
+import { localDateISO, localDatePlus } from '../../lib/localDate';
 
 const REQUEST_DEADLINE_DAYS = 30;
 const uid = () => `gdpr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -98,7 +99,7 @@ function generateDsarExport(subjectName: string, subjectEmail: string, data: any
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href     = url;
-  a.download = `dsar-${subjectName.replace(/\s+/g, '-').toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `dsar-${subjectName.replace(/\s+/g, '-').toLowerCase()}-${localDateISO()}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -128,7 +129,7 @@ export const GdprControls: React.FC = () => {
 
   const handleSubmitRequest = () => {
     if (!newReq.subject_name || !newReq.subject_email) return;
-    const deadline = new Date(Date.now() + REQUEST_DEADLINE_DAYS * 86400000).toISOString().slice(0, 10);
+    const deadline = localDatePlus(REQUEST_DEADLINE_DAYS);
     const req: DataRequest = { id: uid(), org_id: activeOrg?.id ?? '', ...newReq, submitted_by: activeUser?.id ?? '', submitted_at: new Date().toISOString(), deadline, status: 'Pending' };
     handleCreateDataRequest(req);
     setShowNewReq(false);

@@ -8,6 +8,7 @@ import {
   User, Bell, Shield, Globe, Moon, Sun,
   Save, ChevronRight, Lock, Smartphone, Database
 } from 'lucide-react';
+import { localDateISO } from '../lib/localDate';
 
 const Section: React.FC<{ title: string; subtitle?: string; children: React.ReactNode }> = ({ title, subtitle, children }) => (
   <div className="giq-card overflow-hidden">
@@ -163,7 +164,7 @@ export const Settings: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `my-data-${activeUser.name?.replace(/\s+/g, '-').toLowerCase() ?? 'export'}-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `my-data-${activeUser.name?.replace(/\s+/g, '-').toLowerCase() ?? 'export'}-${localDateISO()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       success('Your data export has started downloading.');

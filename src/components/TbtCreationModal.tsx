@@ -6,6 +6,7 @@ import { tbtTopicsLibrary } from '../config';
 import { FormField } from './ui/FormField';
 import { useToast } from './ui/Toast';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO } from '../lib/localDate';
 
 interface TbtCreationModalProps {
   isOpen: boolean;
@@ -28,7 +29,7 @@ export const TbtCreationModal: React.FC<TbtCreationModalProps> = ({ isOpen, onCl
     method: 'daily',
     location: '',
     conducted_by: { name: activeUser.name, role: activeUser.role, signature: '' },
-    date: new Date().toISOString().split('T')[0],
+    date: localDateISO(),
     time: new Date().toTimeString().slice(0, 5),
     summary: '',
     hazards_discussed: [],

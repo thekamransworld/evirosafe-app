@@ -6,6 +6,7 @@ import {
   CheckCircle, ArrowRight, ArrowLeft, X 
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO, localDatePlus } from '../lib/localDate';
 
 interface ProjectCreationModalProps {
   isOpen: boolean;
@@ -31,8 +32,8 @@ export const ProjectCreationModal: React.FC<ProjectCreationModalProps> = ({ isOp
     location: '',
     type: 'Construction',
     description: '',
-    start_date: new Date().toISOString().split('T')[0],
-    finish_date: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    start_date: localDateISO(),
+    finish_date: localDatePlus(365),
     manager_id: '',
     safety_officer_id: '',
     initial_risk_level: 'Medium',

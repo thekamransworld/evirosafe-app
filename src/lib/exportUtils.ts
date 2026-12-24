@@ -28,6 +28,8 @@
  *   exportKpiPdf(snapshot, org, 'KPI Report Q1 2024');
  */
 
+import { localDateISO } from './localDate';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -406,7 +408,7 @@ export async function exportKpiPdf(
       { key: 'value',  label: 'Value', width: 15 },
       { key: 'unit',   label: 'Unit',  width: 25 },
     ],
-    `kpi-report-${new Date().toISOString().slice(0, 10)}`,
+    `kpi-report-${localDateISO()}`,
     {
       title,
       orgName,
@@ -433,7 +435,7 @@ export async function exportCompliancePdf(
       { key: 'owner_id', label: 'Owner',    width: 15 },
       { key: 'review_date', label: 'Review', width: 12 },
     ],
-    `compliance-register-${new Date().toISOString().slice(0, 10)}`,
+    `compliance-register-${localDateISO()}`,
     { title: 'Compliance Register', orgName, orientation: 'landscape' },
   );
 }

@@ -45,6 +45,7 @@ type MeetingType   = 'HSE Committee' | 'Toolbox Talk' | 'Pre-Task Brief'
                    | 'Incident Review' | 'Safety Stand-Down' | 'Other';
 type MeetingStatus = 'Scheduled' | 'In Progress' | 'Completed' | 'Cancelled';
 import type { AgendaItem, MeetingAttendee, MeetingAction, SafetyMeeting } from '../../types';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Constants
@@ -86,7 +87,7 @@ const ScheduleMeetingForm: React.FC<ScheduleFormProps> = ({
     type: 'HSE Committee' as MeetingType,
     project_id: '',
     location: '',
-    scheduled_date: new Date().toISOString().slice(0, 10),
+    scheduled_date: localDateISO(),
     scheduled_time: '09:00',
     duration_mins: 60,
     facilitator_id: userId,

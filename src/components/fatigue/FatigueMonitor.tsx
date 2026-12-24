@@ -33,6 +33,7 @@ import type { ShiftLog, FfdAssessment } from '../../types';
 import { CanDo } from '../auth/RbacGuard';
 import { exportTableToCsv } from '../../lib/exportUtils';
 import { writeAuditLog } from '../../lib/auditLogger';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -143,7 +144,7 @@ interface ShiftFormProps {
 const ShiftLogForm: React.FC<ShiftFormProps> = ({ userId, orgId, projects, onSave, onCancel }) => {
   const [f, setF] = useState({
     worker_id: userId,
-    shift_date: new Date().toISOString().slice(0, 10),
+    shift_date: localDateISO(),
     shift_type: 'Day' as ShiftType,
     start_time: '07:00',
     end_time: '19:00',
@@ -408,7 +409,7 @@ const FfdForm: React.FC<FfdFormProps> = ({ workerId, assessorId, orgId, shiftLog
         </button>
         <button onClick={() => onSave({
           id: uid(), org_id: orgId, worker_id: workerId, assessor_id: assessorId,
-          assessment_date: new Date().toISOString().slice(0, 10),
+          assessment_date: localDateISO(),
           fatigue_score: score, risk_band: risk, status,
           hours_last_24h: last24h, hours_last_7d: last7d, hours_last_28d: last28d,
           sleep_last_night: sleepHours, travel_today: travelHours,

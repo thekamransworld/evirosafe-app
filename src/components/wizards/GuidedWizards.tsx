@@ -52,6 +52,7 @@ import {
 import { useAppContext } from '../../contexts';
 import { useDataContext } from '../../contexts';
 import { ModalPortal } from '../ModalPortal';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Generic wizard engine types
@@ -438,7 +439,7 @@ export const IncidentWizard: React.FC<IncidentWizardProps> = ({ onComplete, onCa
   const { activeUser, usersList } = useAppContext();
 
   const initialData = {
-    incident_type: '', severity: '', incident_date: new Date().toISOString().slice(0, 10),
+    incident_type: '', severity: '', incident_date: localDateISO(),
     incident_time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
     location: '', specific_location: '', project_id: '',
     reporter_name: activeUser?.name ?? '', reporter_role: activeUser?.role ?? '',
@@ -515,7 +516,7 @@ export const IncidentWizard: React.FC<IncidentWizardProps> = ({ onComplete, onCa
           <div>
             <Field label="Date of incident" required error={errors.incident_date}>
               <input type="date" value={data.incident_date} onChange={(e) => onChange({ incident_date: e.target.value })}
-                max={new Date().toISOString().slice(0, 10)} style={inputStyle(errors.incident_date)} />
+                max={localDateISO()} style={inputStyle(errors.incident_date)} />
             </Field>
 
             <Field label="Time of incident (approximate)">
@@ -1072,7 +1073,7 @@ export const RiskAssessmentWizard: React.FC<RiskAssessmentWizardProps> = ({ onCo
 
   const initialData = {
     activity: '', location: '', project_id: '', department: '',
-    date: new Date().toISOString().slice(0, 10),
+    date: localDateISO(),
     hazard_rows: [emptyRow()],
     assessor_name: activeUser?.name ?? '',
     reviewer_name: '', approval_required: true,

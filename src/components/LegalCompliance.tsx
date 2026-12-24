@@ -10,6 +10,7 @@ import {
   Globe, BookOpen, Shield, Calendar, User
 } from 'lucide-react';
 import { ModalPortal } from './ModalPortal';
+import { localDateISO, localDatePlus } from '../lib/localDate';
 
 // Types now live in types.ts as LegalComplianceItem/Status/Category (kept
 // here as local aliases so the rest of this file doesn't need renaming).
@@ -54,7 +55,7 @@ const ComplianceCreationModal: React.FC<{
     title: '', regulation_ref: '', jurisdiction: '',
     category: 'health_safety' as ComplianceCategory,
     requirement: '', responsible: '',
-    next_review: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    next_review: localDatePlus(90),
   });
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
 
@@ -67,7 +68,7 @@ const ComplianceCreationModal: React.FC<{
       compliance_status: 'partial',
       evidence: '',
       notes: '',
-      last_assessed: new Date().toISOString().split('T')[0],
+      last_assessed: localDateISO(),
       created_at: new Date().toISOString(),
       created_by: activeUser?.id ?? '',
     });
@@ -202,7 +203,7 @@ const ComplianceDetailModal: React.FC<{
         </div>
         <footer className="p-4 border-t dark:border-dark-border flex justify-end gap-2 flex-shrink-0">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={() => { onUpdate({ ...item, compliance_status: status, evidence, notes, last_assessed: new Date().toISOString().split('T')[0] }); onClose(); }}>Save Assessment</Button>
+          <Button onClick={() => { onUpdate({ ...item, compliance_status: status, evidence, notes, last_assessed: localDateISO() }); onClose(); }}>Save Assessment</Button>
         </footer>
       </div>
     </div></ModalPortal>

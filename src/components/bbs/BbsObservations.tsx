@@ -32,6 +32,7 @@ import type { BbsObservation, BbsObservationType as ObservationType, BbsObservat
 import { writeAuditLog } from '../../lib/auditLogger';
 import { CanDo } from '../auth/RbacGuard';
 import { exportTableToCsv } from '../../lib/exportUtils';
+import { localDateISO } from '../../lib/localDate';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -81,7 +82,7 @@ const AddObservationForm: React.FC<AddFormProps> = ({ onSave, onCancel, projects
     category: 'PPE Usage' as ObservationCategory,
     location: '',
     project_id: '',
-    observation_date: new Date().toISOString().slice(0, 10),
+    observation_date: localDateISO(),
     description: '',
     immediate_action: '',
     positive_recognition: '',

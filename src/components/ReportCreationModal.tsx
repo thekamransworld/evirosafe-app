@@ -15,6 +15,7 @@ import { generateSafetyReport } from '../services/geminiService';
 import { useToast } from './ui/Toast';
 import { WitnessSection, TimelineSection } from './reporting/InvestigationHelpers';
 import { ModalPortal } from './ModalPortal';
+import { localDateTimeISO } from '../lib/localDate';
 
 interface ReportCreationModalProps {
   isOpen: boolean;
@@ -61,7 +62,7 @@ export const ReportCreationModal: React.FC<ReportCreationModalProps> = ({ isOpen
     const defaultState = {
         project_id: projects[0]?.id || '',
         type: 'Unsafe Condition' as ReportType,
-        occurred_at: new Date().toISOString().slice(0, 16),
+        occurred_at: localDateTimeISO(),
         location: { text: '', specific_area: '' } as { text: string; specific_area: string; geo?: { lat: number; lng: number } },
         description: '',
         evidence_urls: [] as string[],

@@ -13,6 +13,7 @@ import {
 } from '../../lib/auditLogger';
 import type { AuditLogEntry, AuditAction, AuditResourceType } from '../../lib/auditLogger';
 import { useAppContext } from '../../contexts';
+import { localDateISO } from '../../lib/localDate';
 
 interface AuditLogProps {
   resourceType?: AuditResourceType;
@@ -234,7 +235,7 @@ export const AuditLog: React.FC<AuditLogProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'audit-log-' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.download = 'audit-log-' + localDateISO() + '.csv';
     a.click();
     URL.revokeObjectURL(url);
   };

@@ -16,6 +16,7 @@ import {
   BarChart2, Download, RefreshCw
 } from 'lucide-react';
 import { inspectionCompletion, inspectionsInMonth } from '../lib/inspections/compat';
+import { localDateISO } from '../lib/localDate';
 
 // ─── EviroSafe chart palette ────────────────────────────────────────────────────
 
@@ -179,7 +180,7 @@ export const HseStatistics: React.FC = () => {
           { key: 'value',  label: 'Value', width: 15 },
           { key: 'unit',   label: 'Note',  width: 30 },
         ],
-        `hse-statistics-${new Date().toISOString().slice(0, 10)}`,
+        `hse-statistics-${localDateISO()}`,
         {
           title: 'HSE Statistics',
           orgName: activeOrg?.name ?? 'EviroSafe',

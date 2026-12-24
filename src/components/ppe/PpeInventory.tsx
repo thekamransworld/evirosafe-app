@@ -25,6 +25,7 @@ import { exportTableToCsv } from '../../lib/exportUtils';
 import { writeAuditLog } from '../../lib/auditLogger';
 import type { PpeItem, PpeAssignment } from '../../types';
 import { ModalPortal } from '../ModalPortal';
+import { addDays, localDateISO } from '../../lib/localDate';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 type PpeCondition = 'Good' | 'Fair' | 'Replace' | 'Condemned';
@@ -57,14 +58,12 @@ const AddItemForm: React.FC<AddItemFormProps> = ({ onSave, onCancel, orgId }) =>
     name: '', category: 'Head' as PpeCategory, standard: '',
     quantity_total: 0, reorder_level: 5, location: '',
     condition: 'Good' as PpeCondition, inspection_interval_days: 90,
-    last_inspection_date: new Date().toISOString().slice(0, 10),
+    last_inspection_date: localDateISO(),
     supplier: '', unit_cost: 0, notes: '',
   });
   const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
 
-  const nextInspection = new Date(
-    new Date(f.last_inspection_date).getTime() + f.inspection_interval_days * 86400000,
-  ).toISOString().slice(0, 10);
+  const nextInspection = addDays(f.last_inspection_date, f.inspection_interval_days);
 
   return (
     <div className="space-y-4">
@@ -161,7 +160,7 @@ export const PpeInventory: React.FC = () => {
     const assignment: PpeAssignment = {
       id: `pa_${Date.now()}`, org_id: activeOrg?.id ?? '', item_id: item.id, item_name: item.name,
       user_id: user.id, user_name: (user as any).name ?? user.id,
-      quantity: issueQty, issued_date: new Date().toISOString().slice(0, 10),
+      quantity: issueQty, issued_date: localDateISO(),
       return_date: '', condition_on_return: 'Good', project_id: '',
     };
     handleCreatePpeAssignment(assignment);
