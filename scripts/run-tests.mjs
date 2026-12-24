@@ -39,12 +39,12 @@ const SUITES = {
     'actions.ui.test', 'actions.migrate.test', 'shared.rules.test', 'shared.notifications.test',
   ],
 };
-SUITES.deps = ['dependencies.test', 'deadfiles.test', 'invented.test'];
+SUITES.deps = ['dependencies.test', 'deadfiles.test', 'invented.test', 'localdate.test'];
 SUITES.incidents = [
   'incidents.lib.test', 'incidents.rules.sim.test', 'incidents.service.test', 'incidents.ui.test', 'incidents.migrate.test', 'incidents.pdf.test',
 ];
 SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
-SUITES.lock = ['lock.rules.sim.test', 'rules.isolation.test'];
+SUITES.lock = ['lock.rules.sim.test', 'rules.isolation.test', 'readaudience.test'];
 SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test', 'inspections.compat.test', 'inspections.golive.test'];
 SUITES.identity = ['identity.rules.sim.test', 'identity.claim.test', 'identity.ui.test', 'identity.orgs.test', 'orgfootprint.test'];
 SUITES.modals = ['modals.portal.test', 'modals.portal.dom.test', 'modals.layout.test'];

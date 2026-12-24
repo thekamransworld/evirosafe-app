@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, type Op } from './helpers/rulesSim';
 import { REAL, functionText, parseMatch } from './helpers/identityRules';
+import { NARROWED_READS, mayLoad } from '../src/lib/readAudience';
 
 const clean = REAL.replace(/\/\/[^\n]*/g, '');
 const FUNCS = [...new Set([...clean.matchAll(/function\s+(\w+)\s*\(/g)].map(m => m[1]))].map(functionText).join('\n');
@@ -72,13 +73,14 @@ const ROWS: Row[] = (() => {
   return rows;
 })();
 
-/** PRIVACY DEBT, pinned: every member of an organisation (a worker, a client viewer too) can read every document of these, whatever
- *  their role or project. Narrowing one is a decision: change the rules, then take it off this list. Adding a collection here is a
+/** PRIVACY DEBT that remains, pinned: every member of an organisation (a worker, a client viewer too) can read every document of these,
+ *  whatever their role or project. Most are reference material workers need (signs, chemicals, templates, plans, PPE, courses); the two
+ *  to fix are `projects` (a client viewer sees every project) and `training_records` (everyone's training). Nine registers were narrowed
+ *  (lib/readAudience.ts) and are no longer here. Narrowing one is a decision: change the rules, then take it off this list. Adding a collection here is a
  *  decision as well; it should not happen by accident. */
 const ORG_WIDE_READ = [
-  'audit_logs', 'audits', 'checklist_templates', 'chemicals', 'compliance_tracking', 'contractor_companies', 'controlled_documents',
-  'corrective_actions', 'data_breaches', 'dsar_requests', 'emergency_drills', 'emergency_plans', 'ffd_assessments', 'legal_compliance_items',
-  'ppe_items', 'processing_activities', 'projects', 'rca_records', 'retention_policies', 'signs', 'training_courses', 'training_records',
+  'audits', 'checklist_templates', 'chemicals', 'contractor_companies', 'controlled_documents', 'corrective_actions', 'emergency_drills',
+  'emergency_plans', 'ppe_items', 'projects', 'signs', 'training_courses', 'training_records',
 ];
 /** What the lowest roles can write in the generic collections (a minimal document: see the note at the top), pinned: c create, u update, d delete. */
 const LOW_ROLE_WRITES: Record<string, Record<string, string>> = {
@@ -114,4 +116,15 @@ test('pinned: what the lowest roles can write in the generic collections', () =>
     const now = Object.fromEntries(ROWS.filter(r => r.honestWrites[role]).map(r => [r.c, r.honestWrites[role]]));
     assert.deepEqual(now, expected, `${role} can now write something different`);
   }
+});
+
+test('the loader asks only for what the rules give: mayLoad equals the interpreter for every role and every collection', () => {
+  for (const r of ROWS) {
+    if (NARROWED_READS[r.c]) {
+      assert.deepEqual(ROLES.filter(x => mayLoad(x, r.c)), ROLES.filter(x => r.readsOtherProject.includes(x)), `${r.c}: lib/readAudience.ts and firestore.rules disagree`);
+    } else {
+      assert.deepEqual(ROLES.filter(x => mayLoad(x, r.c)), ROLES, `${r.c} is not narrowed, so every role loads it`);
+    }
+  }
+  assert.equal(Object.keys(NARROWED_READS).length, 9);
 });

@@ -3,7 +3,7 @@
 //   first batch   inspections, audits, checklist templates and runs, man-hours, the activity log
 //   second batch  the 31 other old collections: registers, plans and RAMS, training, contractors, PPE, environment,
 //                 legal, waste, emergency, documents, observations and the four privacy registers
-// Reading is proved unchanged; writing is proved to need a role (every role x collection x create / change / delete
+// Reading is proved unchanged, except nine registers narrowed on purpose (src/lib/readAudience.ts); writing is proved to need a role (every role x collection x create / change / delete
 // against the role lists); the writes the screens really make still go through; forged writes are refused; and a guard
 // fails if any hand-written collection is left open to every member (the identity records have their own suite).
 // Phase 2 replaces the inspections, audits and checklist blocks with generated rules; Phase 3 does the same for plans and RAMS.
@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { World, type Op } from './helpers/rulesSim';
 import { rules } from './helpers/ptwFixtures';
 import { STAFF, REVIEWERS, APPROVERS } from '../src/lib/shared/roles';
+import { AUDIENCES, NARROWED_READS } from '../src/lib/readAudience';
 
 const REAL = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
@@ -169,15 +170,19 @@ test('firestore.rules: one hand-written block for each collection (37; 36 once i
 /** What every one of these collections said about reading before the lock: the project where the document has one, else the organisation. */
 const OLD_READ = Object.fromEntries(COLLS.map(c => [c, PROJECT_SCOPED.includes(c) ? 'isAccessible(resource.data)' : 'isOrgScoped(resource.data)'])) as Record<Coll, string>;
 
-test('reading is exactly as it was: the people of the organisation, and of the project where the document has one', () => {
+/** The read rule of a narrowed register: the organisation, and then the role (reviewers or approvers). */
+const NARROWED_EXPR = { reviewers: 'isOrgScoped(resource.data) && isReviewer(myPointer())', approvers: 'isOrgScoped(resource.data) && isApprover(myPointer())' } as const;
+
+test('reading is exactly as it was (except the nine narrowed registers): the people of the organisation, and of the project where the document has one', () => {
   const w = newWorld();
   for (const coll of COLLS) {
-    assert.equal(exprOf(coll, 'read'), OLD_READ[coll], `${coll}: the read rule changed`);
+    const audience = NARROWED_READS[coll];
+    assert.equal(exprOf(coll, 'read'), audience ? NARROWED_EXPR[audience] : OLD_READ[coll], `${coll}: the read rule changed`);
     withDoc(w, coll);
-    for (const role of ROLES) assert.equal(w.canRead(uidOf(role), pathOf(coll), 0), true, `${coll}: ${role} of the organisation and project`);
+    for (const role of ROLES) assert.equal(w.canRead(uidOf(role), pathOf(coll), 0), audience ? AUDIENCES[audience].includes(role) : true, `${coll}: ${role} of the organisation and project`);
     assert.equal(w.canRead('uid-otherOrg', pathOf(coll), 0), false, `${coll}: another organisation`);
     // Audits, templates, log entries and the org-wide registers carry no project_id, so a supervisor of another project still reads them (a known limit).
-    assert.equal(w.canRead('uid-otherProj', pathOf(coll), 0), !PROJECT_SCOPED.includes(coll), `${coll}: a supervisor of another project`);
+    assert.equal(w.canRead('uid-otherProj', pathOf(coll), 0), audience ? AUDIENCES[audience].includes('SUPERVISOR') : !PROJECT_SCOPED.includes(coll), `${coll}: a supervisor of another project`);
     assert.equal(w.canRead(null, pathOf(coll), 0), false, `${coll}: signed out`);
     assert.equal(w.canRead('uid-nobody', pathOf(coll), 0), false, `${coll}: signed in but no pointer yet`);
   }

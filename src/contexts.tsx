@@ -42,6 +42,7 @@ import {
   closeSessionAndIssueCertificates, issueCertificatesForSession, issueCertificateForExistingRecord, revokeCertificate, describeCertificateError,
 } from './services/certificateService';
 import { chooseAdminOrg, forgetAdminOrgId, readAdminOrgId, workingOrgId } from './lib/adminOrgSwitch';
+import { mayLoad } from './lib/readAudience';
 
 // --- APP CONTEXT ---
 type InvitedUser = { name: string; email: string; role: User['role']; org_id: string };
@@ -698,6 +699,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           const fetchCol = async (name: string, setter: any, initialData: any[] = []) => {
             if (!myOrgId) { setter(initialData); return; }
+            // The database narrows some registers to the roles that use them (lib/readAudience.ts): do not ask for what it would refuse.
+            if (!mayLoad(myRole, name)) { setter([]); return; }
             const needsProjectFilter = isProjectRestricted && PROJECT_SCOPED_COLLECTIONS.has(name);
             if (needsProjectFilter && myProjectIds.length === 0) {
               // Firestore's 'in' operator requires a non-empty array — a restricted
@@ -711,6 +714,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               // Firestore's 'in' filter caps at 30 values.
               constraints.push(where('project_id', 'in', myProjectIds.slice(0, 30)));
             }
+            try {
             const snap = await getDocs(query(collection(db, name), ...constraints));
             // Spread the document's data first, then force `id` to the actual Firestore
             // document ID. .data() alone never includes it — it only came through before
@@ -722,6 +726,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                  setter(data);
             } else {
                  setter(initialData); 
+            }
+            } catch (e) {
+              // One collection that cannot be read must not stop the others from loading.
+              console.error(`Could not load ${name}:`, e);
             }
           };
 

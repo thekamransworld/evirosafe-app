@@ -1346,7 +1346,7 @@ service cloud.firestore {
     }
     // Interim role lock, see the note above the inspections rule.
     match /audit_logs/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isReviewer(myPointer()); // staff who review: not a worker or a client viewer
       allow create: if isOrgScoped(request.resource.data);
       allow update, delete: if false;
     }
@@ -1401,7 +1401,7 @@ service cloud.firestore {
       allow delete: if isAccessible(resource.data) && isApprover(myPointer());
     }
     match /ffd_assessments/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isReviewer(myPointer()); // staff who review: not a worker or a client viewer
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());
@@ -1415,7 +1415,7 @@ service cloud.firestore {
       allow delete: if isAccessible(resource.data) && isApprover(myPointer());
     }
     match /legal_compliance_items/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isReviewer(myPointer()); // staff who review: not a worker or a client viewer
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());
@@ -1457,42 +1457,42 @@ service cloud.firestore {
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /dsar_requests/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isApprover(myPointer()); // the people who write this register
       allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isApprover(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /retention_policies/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isApprover(myPointer()); // the people who write this register
       allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isApprover(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /processing_activities/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isApprover(myPointer()); // the people who write this register
       allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isApprover(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /data_breaches/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isApprover(myPointer()); // the people who write this register
       allow create: if isOrgScoped(request.resource.data) && isApprover(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isApprover(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /compliance_tracking/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isReviewer(myPointer()); // staff who review: not a worker or a client viewer
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
     match /rca_records/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && isReviewer(myPointer()); // staff who review: not a worker or a client viewer
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());
