@@ -31,3 +31,24 @@ test('spreadsheets are only written, never read: the xlsx library has holes when
   });
   assert.deepEqual(reading, [], 'replace xlsx before reading any spreadsheet (docs/DEPENDENCIES.md)');
 });
+
+// ─── the build tools (docs/DEPENDENCIES.md) ────────────────────────────────
+
+const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages as Record<string, { version?: string }>;
+const parts = (v: string) => v.split('.').map(n => parseInt(n, 10) || 0);
+const atLeast = (v: string, min: string) => { const a = parts(v), b = parts(min); for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0); return true; };
+
+test('the dev server is a Vite without the open advisories (6.4.6 or newer on the 6 line, or a later major)', () => {
+  const v = lock['node_modules/vite']?.version ?? '0';
+  assert.ok(parts(v)[0] > 6 || (parts(v)[0] === 6 && atLeast(v, '6.4.6')), `vite ${v}: remote code execution on a network-exposed dev server, and more`);
+});
+
+test('vite-plugin-pwa is a release that supports the Vite in use (1.0 or newer)', () => {
+  const v = lock['node_modules/vite-plugin-pwa']?.version ?? '0';
+  assert.ok(atLeast(v, '1.0.0'), `vite-plugin-pwa ${v}`);
+});
+
+test('rollup stays at 4.53.3 while vite.config.ts uses the object form of manualChunks: newer rollups empty the react-core chunk', () => {
+  if (!/manualChunks:\s*\{/.test(readFileSync('vite.config.ts', 'utf8'))) return; // written as a function: no constraint
+  assert.equal(lock['node_modules/rollup']?.version, '4.53.3', 'a newer rollup changes the chunk layout (docs/DEPENDENCIES.md, Developer tools): write manualChunks as a function and check the app in a browser first');
+});
