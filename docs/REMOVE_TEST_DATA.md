@@ -1,6 +1,14 @@
 # Removing test data
 
-Run the report, remove by hand, run the report again. There is no undo: on the free plan the database has no backup. So nothing here is removed by a script. Every deletion is one you make yourself in the Firebase console, after reading what it holds.
+Run the report, remove by hand, run the report again. There is no undo: on the free plan the database keeps no backup of its own. So nothing here is removed by a script. Every deletion is one you make yourself in the Firebase console, after reading what it holds.
+
+## 0. Back up first (read-only)
+
+    node scripts/backup.mjs --email YOUR_ADMIN_EMAIL
+
+Carry on only if it ends with **Backup complete**. It writes one file per collection into a new folder under `evirosafe-backups` in your user folder, and refuses a folder inside the project. Run it from time to time even when you are not deleting anything.
+
+Not copied: `ptw_public`, `certificate_verifications`, `notifications`, `users_by_uid` (the rules let nobody list them). Photos are links, not files. It is a copy to read from, not a one-click restore. **The files hold personal and injury data:** keep them off shared drives and out of any zip you upload.
 
 ## 1. The report (read-only)
 

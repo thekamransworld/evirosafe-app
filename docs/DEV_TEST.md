@@ -51,6 +51,16 @@ The test project is empty, so the app shows its built-in demo organisation name,
 
 - Inspections, new, start it yourself. Fail one item, fill in the finding, add a photo, submit, then close it
   (closing your own record as administrator asks for a justification).
+- Three findings: in a record in the first demo project, fail three items, give each a finding, submit. Actions shows exactly
+  three new actions for it.
+- Send back: as `dev_reviewer` (see below), open that record and choose "Send back to the conductor" with a reason. As
+  administrator it is In progress again, with the reason in its history. Submit again: still three actions, not six. A finding that has
+  an action is locked: change the action itself in Actions.
+- Close by someone else: as `dev_reviewer`, close it. No justification is asked for.
+- Worker: add a `users` document `dev_worker` like `dev_reviewer` below, but with role WORKER. As the worker: new quick check,
+  pass every item, Complete: it closes. Start another, fail one item and write its finding: Complete is refused.
+  **Known gap:** the message says to ask a supervisor, but a supervisor cannot complete it either. Only an administrator can,
+  with a written justification.
 - On a phone on the same Wi-Fi: run `npm run dev:test -- --host` and open the "Network" address it prints (allow it in
   Windows Firewall). Turn on airplane mode, answer two items, turn it off: the line under the score should end at "Saved."
   Keep the page open meanwhile: over plain http the phone does not keep a copy of the app. Use `--host` only on a network

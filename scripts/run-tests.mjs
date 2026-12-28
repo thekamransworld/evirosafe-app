@@ -8,6 +8,7 @@
 //   node scripts/run-tests.mjs lock         only the role lock on the legacy collections
 //   node scripts/run-tests.mjs inspections  only the inspections decision layer
 //   node scripts/run-tests.mjs identity     only the identity lock (the pointer, the users, the organisations)
+//   node scripts/run-tests.mjs backup       only the read-only database backup
 //   node scripts/run-tests.mjs modals       only the modal layer (the shared portal, and the check that every overlay uses it)
 //
 //   PTW      tests/ptw.lib.test.ts          the permit engine, gates, validity, gas, SIMOPS
@@ -47,8 +48,9 @@ SUITES.kpi = ['kpi.lib.test', 'kpi.ui.test'];
 SUITES.lock = ['lock.rules.sim.test', 'rules.isolation.test', 'readaudience.test'];
 SUITES.inspections = ['inspections.lib.test', 'inspections.writes.test', 'inspections.rules.sim.test', 'inspections.service.test', 'inspections.controller.test', 'inspections.migrate.test', 'inspections.ui.lib.test', 'inspections.ui.test', 'inspections.conduct.dom.test', 'inspections.devtest.test', 'inspections.compat.test', 'inspections.golive.test'];
 SUITES.identity = ['identity.rules.sim.test', 'identity.claim.test', 'identity.ui.test', 'identity.orgs.test', 'orgfootprint.test'];
+SUITES.backup = ['backup.test'];
 SUITES.modals = ['modals.portal.test', 'modals.portal.dom.test', 'modals.layout.test'];
-SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity, ...SUITES.modals, ...SUITES.deps];
+SUITES.all = [...SUITES.ptw, ...SUITES.actions, ...SUITES.incidents, ...SUITES.kpi, ...SUITES.lock, ...SUITES.inspections, ...SUITES.identity, ...SUITES.modals, ...SUITES.deps, ...SUITES.backup];
 const suite = process.argv[2] ?? 'all';
 if (!SUITES[suite]) { console.error(`Unknown suite "${suite}". Use one of: ${Object.keys(SUITES).join(', ')}`); process.exit(2); }
 const names = SUITES[suite];
