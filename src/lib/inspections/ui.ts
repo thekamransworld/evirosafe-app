@@ -20,7 +20,7 @@ export function awaitingMe(r: InspectionDoc, actor: ActorLike | null): boolean {
   if (!actor) return false;
   const stage = stageOf(r);
   if (stage === 'scheduled' || stage === 'in_progress') return r.conductor_id === actor.id;
-  if (stage === 'submitted') return availableSteps(r, actor).some(s => (s.id === 'close' || s.id === 'send_back') && s.enabled);
+  if (stage === 'submitted') return availableSteps(r, actor).some(s => (s.id === 'close' || s.id === 'review_close' || s.id === 'send_back') && s.enabled);
   return false;
 }
 

@@ -25,28 +25,29 @@ const KINDS = ['inspection', 'audit', 'quick'];
 const STAGES = ['scheduled', 'in_progress', 'submitted', 'closed', 'cancelled'];
 
 const APPLIES: Record<string, string[]> = {
-  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'],
-  send_back: ['inspection', 'audit'], close: ['inspection', 'audit'], cancel: ['inspection', 'audit', 'quick'],
+  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'], hand_over: ['quick'],
+  send_back: ['inspection', 'audit', 'quick'], close: ['inspection', 'audit'], review_close: ['quick'], cancel: ['inspection', 'audit', 'quick'],
   reopen: ['inspection', 'audit'], add_note: ['inspection', 'audit', 'quick'],
 };
 const FROM: Record<string, string[]> = {
-  start: ['scheduled'], reassign: ['scheduled', 'in_progress'], submit: ['in_progress'], complete: ['in_progress'],
-  send_back: ['submitted'], close: ['submitted'], cancel: ['scheduled', 'in_progress', 'submitted'], reopen: ['closed'],
+  start: ['scheduled'], reassign: ['scheduled', 'in_progress'], submit: ['in_progress'], complete: ['in_progress'], hand_over: ['in_progress'],
+  send_back: ['submitted'], close: ['submitted'], review_close: ['submitted'], cancel: ['scheduled', 'in_progress', 'submitted'], reopen: ['closed'],
   add_note: ['scheduled', 'in_progress', 'submitted', 'closed'],
 };
 const TO: Record<string, string | null> = {
-  start: 'in_progress', submit: 'submitted', complete: 'closed', send_back: 'in_progress', close: 'closed', cancel: 'cancelled',
+  start: 'in_progress', submit: 'submitted', complete: 'closed', hand_over: 'submitted', review_close: 'closed', send_back: 'in_progress', close: 'closed', cancel: 'cancelled',
   reopen: 'in_progress', add_note: null, reassign: null,
 };
 const ACTOR_RULE: Record<string, string> = {
-  start: 'conductor', submit: 'conductor', complete: 'conductor', send_back: 'reviewer', close: 'reviewer',
+  start: 'conductor', submit: 'conductor', complete: 'conductor', send_back: 'reviewer', close: 'reviewer', hand_over: 'conductor', review_close: 'reviewer',
   reassign: 'any', cancel: 'any', reopen: 'any', add_note: 'any',
 };
 const NEEDS_NOTE = ['add_note', 'cancel', 'reassign', 'reopen', 'send_back'];
 function oracleRoles(step: string, kind: string): string[] {
   switch (step) {
     case 'start': case 'submit': case 'reassign': case 'cancel': return REVIEWERS_LIST;
-    case 'complete': case 'add_note': return STAFF_LIST;
+    case 'complete': case 'hand_over': case 'add_note': return STAFF_LIST;
+    case 'review_close': return REVIEWERS_LIST;
     case 'send_back': case 'close': return kind === 'audit' ? APPROVERS_LIST : REVIEWERS_LIST;
     case 'reopen': return APPROVERS_LIST;
   }
@@ -89,7 +90,9 @@ test('step decisions: stage x kind x step x role x relation x justification x re
   for (const stage of STAGES) for (const step of Object.keys(APPLIES)) for (const kind of KINDS) for (const role of ALL_ROLES)
     for (const rel of ['conductor', 'other']) for (const j of [undefined, 'because the conductor is on leave'])
       for (const ready of [true, false]) for (const note of ['', 'because of the weather today']) {
-        const d = doc({ kind, status: stage, answers: ready ? allAnswers('pass') : {} });
+        // a hand-over needs something to hand over: a failed item with its finding
+        const handing = step === 'hand_over' ? { findings: [finding()], answers: ready ? { ...allAnswers('pass'), i2: { value: 'fail' } } : {} } : {};
+        const d = doc({ kind, status: stage, answers: ready ? allAnswers('pass') : {}, ...handing });
         const a = actor(role, rel === 'conductor' ? 'c1' : 'x9');
         const r = prepareTransition({ doc: d, step: step as StepId, actor: a, now: NOW, note, justification: j, fields: { conductor_id: 'new-one' } });
         let want = true;
@@ -101,7 +104,9 @@ test('step decisions: stage x kind x step x role x relation x justification x re
           const violated = rule === 'conductor' ? rel !== 'conductor' : rule === 'reviewer' ? rel === 'conductor' : false;
           if (violated) { if (OVERRIDERS_LIST.includes(role) && j) override = true; else want = false; }
         }
-        if (want && (step === 'submit' || step === 'complete') && !ready) want = false;
+        if (want && (step === 'submit' || step === 'complete' || step === 'hand_over') && !ready) want = false;
+        // whoever can raise the actions completes the check instead of handing it over
+        if (want && step === 'hand_over' && REVIEWERS_LIST.includes(role)) want = false;
         if (want && NEEDS_NOTE.includes(step) && note.trim().length < 5) want = false;
         const label = `${stage}/${step}/${kind}/${role}/${rel}/${j ? 'just' : 'nojust'}/${ready ? 'ready' : 'blank'}/${note ? 'note' : 'nonote'}`;
         assert.equal(r.ok, want, label);
@@ -117,7 +122,7 @@ test('step decisions: stage x kind x step x role x relation x justification x re
           assert.equal(r.log.stage, r.to);
         }
       }
-  assert.equal(checked, STAGES.length * 9 * KINDS.length * ALL_ROLES.length * 2 * 2 * 2 * 2);
+  assert.equal(checked, STAGES.length * 11 * KINDS.length * ALL_ROLES.length * 2 * 2 * 2 * 2);
   assert.ok(accepted > 500, `only ${accepted} combinations were accepted: the test would be vacuous`);
 });
 
@@ -694,4 +699,30 @@ test('model: the write-plan tables are complete and agree with the Actions modul
   // answers and findings are changed by saving, not by a step, and no step lets the checklist itself change
   for (const d of Object.values(M.STEPS)) assert.ok(!d.writes.includes('answers') && !d.writes.includes('items'), `${d.id} does not write the answers or the checklist`);
   assert.deepEqual([...M.SAVE_FIELDS], ['answers', 'findings']);
+});
+
+test("a worker's quick check: handing over raises nothing; the reviewer's close raises what has no action yet", () => {
+  const answers = { ...allAnswers('pass'), i2: { value: 'fail' } };
+  const d = doc({ kind: 'quick', number: 'CHK-2026-0001', conductor_id: 'w1', creator_id: 'w1', answers, findings: [finding()] });
+  const handed = prepareTransition({ doc: d, step: 'hand_over', actor: actor('WORKER', 'w1'), now: NOW });
+  assert.ok(handed.ok);
+  assert.deepEqual([handed.to, handed.actions.length, handed.record?.field], ['submitted', 0, 'submission']);
+  assert.ok((handed.patch.score as { failed: number }).failed === 1);
+  const closed = prepareTransition({ doc: { ...d, status: 'submitted' }, step: 'review_close', actor: actor('SUPERVISOR', 's1'), now: NOW });
+  assert.ok(closed.ok);
+  assert.deepEqual([closed.to, closed.actions.map(f => f.id), closed.record?.field, 'score' in closed.patch], ['closed', ['f1'], 'closure', false]);
+  const self = prepareTransition({ doc: { ...d, status: 'submitted' }, step: 'review_close', actor: actor('SUPERVISOR', 'w1'), now: NOW });
+  assert.ok(!self.ok, 'nobody closes their own');
+});
+
+test("a worker's quick check: the project's reviewers hear of the hand-over, the administrators only when there is no other", () => {
+  const u = (id: string, role: string, over: Partial<NotifyUser> = {}): NotifyUser => ({ id, role, org_id: 'org1', project_ids: ['proj'], ...over });
+  const inspection = { id: 'q1', org_id: 'org1', project_id: 'proj', number: 'CHK-2026-0001', kind: 'quick', conductor_id: 'w1', creator_id: 'w1' };
+  const to = (users: NotifyUser[], step: 'hand_over' | 'review_close' = 'hand_over', actorId = 'w1') =>
+    planNotifications({ inspection, step, actorId, users }).map(n => n.user_id).sort();
+  const admins = [u('adm', 'ADMIN'), u('oadm', 'ORG_ADMIN')];
+  const people = [u('w1', 'WORKER'), u('w2', 'WORKER'), u('sup', 'SUPERVISOR'), u('hse', 'HSE_MANAGER'), u('far', 'SUPERVISOR', { project_ids: ['other'] }), u('gone', 'HSE_OFFICER', { status: 'inactive' })];
+  assert.deepEqual(to([...people, ...admins]), ['hse', 'sup']);
+  assert.deepEqual(to([u('w1', 'WORKER'), ...admins]), ['adm', 'oadm']);
+  assert.deepEqual(to([...people, ...admins], 'review_close', 'sup'), ['w1']);
 });

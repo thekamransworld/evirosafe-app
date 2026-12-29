@@ -32,8 +32,8 @@ const OVERRIDERS_LIST = ['ADMIN', 'ORG_ADMIN'];
 const KINDS = ['inspection', 'audit', 'quick'];
 const STAGES = ['scheduled', 'in_progress', 'submitted', 'closed', 'cancelled'];
 const APPLIES: Record<string, string[]> = {
-  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'],
-  send_back: ['inspection', 'audit'], close: ['inspection', 'audit'], cancel: ['inspection', 'audit', 'quick'],
+  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'], hand_over: ['quick'],
+  send_back: ['inspection', 'audit', 'quick'], close: ['inspection', 'audit'], review_close: ['quick'], cancel: ['inspection', 'audit', 'quick'],
   reopen: ['inspection', 'audit'], add_note: ['inspection', 'audit', 'quick'],
 };
 const CONDUCTOR_ROLES: Record<string, string[]> = { inspection: REVIEWERS_LIST, audit: REVIEWERS_LIST, quick: STAFF_LIST };
@@ -64,8 +64,15 @@ test('the rules equal the engine: every stage x kind x step x role x relation x 
   let accepted = 0;
   const mismatches: string[] = [];
   for (const stage of STAGES) for (const kind of KINDS) for (const step of Object.keys(APPLIES)) {
-    for (const ready of step === 'submit' || step === 'complete' ? [true, false] : [true]) {
+    const readiness = ['submit', 'complete', 'hand_over'].includes(step) ? [true, false] : [true];
+    // the quick-check steps turn on whether there is a finding
+    const findingCases = ['complete', 'hand_over', 'review_close'].includes(step) ? [false, true] : [false];
+    for (const ready of readiness) for (const found of findingCases) {
       const before = docAt(kind, stage, ready);
+      if (found) {
+        before.findings = [{ id: 'f1', item_id: 'i2', description: 'Guardrail missing', risk: 'High', owner_id: 'o', due_date: '2026-11-30' }];
+        if (ready) before.answers = { ...before.answers, i2: { value: 'fail' } };
+      }
       for (const role of ROLES) for (const rel of ['conductor', 'other'] as const) for (const j of [undefined, 'because the conductor is on leave']) for (const note of ['', 'because of the weather today']) {
         w.docs['/inspections/a'] = before;
         const who = person(role, rel);
@@ -73,14 +80,14 @@ test('the rules equal the engine: every stage x kind x step x role x relation x 
         compared++;
         if (r.engineOk) accepted++;
         if (r.commit.ok !== r.engineOk) {
-          mismatches.push(`${stage}/${kind}/${step}/${role}/${rel}/${j ? 'just' : 'nojust'}/${note ? 'note' : 'nonote'}/${ready ? 'ready' : 'blank'}: engine ${r.engineOk ? 'accepts' : 'refuses'}, rules ${r.commit.ok ? 'accept' : 'refuse (' + (r.commit as any).why + ')'}`);
+          mismatches.push(`${found ? 'finding/' : ''}${stage}/${kind}/${step}/${role}/${rel}/${j ? 'just' : 'nojust'}/${note ? 'note' : 'nonote'}/${ready ? 'ready' : 'blank'}: engine ${r.engineOk ? 'accepts' : 'refuses'}, rules ${r.commit.ok ? 'accept' : 'refuse (' + (r.commit as any).why + ')'}`);
         }
         track(w);
       }
     }
   }
   assert.deepEqual(mismatches.slice(0, 8), [], `${mismatches.length} of ${compared} differ`);
-  assert.equal(compared, STAGES.length * KINDS.length * (Object.keys(APPLIES).length + 2) * ROLES.length * 2 * 2 * 2);
+  assert.equal(compared, STAGES.length * KINDS.length * (Object.keys(APPLIES).length + 8) * ROLES.length * 2 * 2 * 2);
   assert.ok(accepted > 500, `only ${accepted} were accepted: the test would be vacuous`);
 });
 
@@ -718,7 +725,7 @@ test('gates in the rules: what the database checks of a submission', () => {
     const r = attemptStep(w, over.conductor_id === '' ? person('SUPERVISOR', 'other') : cond, 'a', 'start', { now: T0 + H }, {});
     refused(r.commit, `starting with ${what}`);
   }
-  // raise_actions: a worker's quick check with findings is completed by a reviewer
+  // raise_actions: a quick check with findings is completed only by someone who can raise its actions
   const fnd = { id: 'f1', item_id: 'i2', description: 'Guardrail missing on level 2', risk: 'High', owner_id: 'o', due_date: '2026-11-30' };
   const quickWith = (role: string) => {
     const w = worldAllRoles();
@@ -791,7 +798,7 @@ test('NOT ENFORCED by the database (the engine and the service check these; a ru
   const d = run({ answers: { i1: { value: 'pass' }, i2: { value: 'fail' }, i3: { value: 'pass' } }, findings: [{ id: 'f1', item_id: 'i2', description: 'Guardrail missing', risk: 'High', owner_id: 'o', due_date: '2026-11-30', action_id: 'made-up', action_ref: 'ACT-2026-9999' }] });
   assert.equal(d.commit.ok, true, 'the database cannot tell that the action is not real');
   // so the lists in the generator say exactly this, and a gate in neither list stops the generator
-  assert.deepEqual([...ENFORCED_GATES].sort(), ['answered', 'conductor', 'raise_actions', 'template']);
+  assert.deepEqual([...ENFORCED_GATES].sort(), ['answered', 'conductor', 'needs_review', 'raise_actions', 'template']);
   assert.deepEqual([...NOT_ENFORCED_GATES].sort(), ['findings', 'findings_complete']);
 });
 
@@ -862,4 +869,29 @@ test('the cost of a request stays inside what Firestore allows', () => {
     assert.ok(maxOp[fn] <= 1000, `${fn} costs at most 1000 evaluations on its own (saw ${maxOp[fn]})`);
   }
   assert.ok(maxEvalsSingle > 0, 'the cost was measured');
+});
+
+test("a worker's quick check with findings: handed to a reviewer, who closes it with its actions; the worker cannot", () => {
+  const w = newInspWorld();
+  const clk = { now: T0 };
+  const { worker, reviewer } = PEOPLE;
+  const made = createInspection(w, worker, clk, { kind: 'quick', conductor_id: worker.id, due_date: undefined }, 'in_progress');
+  ok(made.commit, 'the worker starts a quick check');
+  const id = made.id;
+  const found = { id: 'f1', item_id: 'i2', description: 'Guardrail missing', risk: 'High', owner_id: reviewer.id, due_date: '2026-11-30' };
+  ok(saveInspection(w, worker, id, { answers: { ...answersOf('pass'), i2: { value: 'fail' } }, findings: [found] }, later(clk)).commit, 'the finding is saved');
+  refused(attemptStep(w, worker, id, 'complete', later(clk)).commit, 'the worker completes it, forged');
+  refused(attemptStep(w, worker, id, 'hand_over', later(clk), { tweak: x => { x.score.passed = 99; } }).commit, 'a made-up score');
+  const handed = stepInspection(w, worker, id, 'hand_over', later(clk));
+  ok(handed.commit, 'hand over');
+  assert.equal(w.docs[`/inspections/${id}`].status, 'submitted');
+  refused(attemptStep(w, worker, id, 'review_close', later(clk)).commit, 'the worker closes their own, forged');
+  refused(attemptStep(w, reviewer, id, 'review_close', later(clk), { tweak: x => { x.findings = []; } }).commit, 'a reviewer drops the finding while closing');
+  const closed = stepInspection(w, reviewer, id, 'review_close', later(clk), { links: { f1: { action_id: 'a1', action_ref: 'ACT-2026-0001' } } });
+  ok(closed.commit, 'a reviewer closes it');
+  assert.equal(closed.engine.ok && closed.engine.actions.length, 1);
+  const rec = w.docs[`/inspections/${id}`];
+  assert.equal(rec.status, 'closed');
+  assert.equal(rec.findings[0].action_ref, 'ACT-2026-0001');
+  track(w);
 });

@@ -27,23 +27,24 @@ const STAGES = ['scheduled', 'in_progress', 'submitted', 'closed', 'cancelled'];
 
 /** Which kinds each step exists for, and from which stages. */
 const APPLIES: Record<string, string[]> = {
-  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'],
-  send_back: ['inspection', 'audit'], close: ['inspection', 'audit'], cancel: ['inspection', 'audit', 'quick'],
+  start: ['inspection', 'audit'], reassign: ['inspection', 'audit'], submit: ['inspection', 'audit'], complete: ['quick'], hand_over: ['quick'],
+  send_back: ['inspection', 'audit', 'quick'], close: ['inspection', 'audit'], review_close: ['quick'], cancel: ['inspection', 'audit', 'quick'],
   reopen: ['inspection', 'audit'], add_note: ['inspection', 'audit', 'quick'],
 };
 const FROM: Record<string, string[]> = {
-  start: ['scheduled'], reassign: ['scheduled', 'in_progress'], submit: ['in_progress'], complete: ['in_progress'],
-  send_back: ['submitted'], close: ['submitted'], cancel: ['scheduled', 'in_progress', 'submitted'], reopen: ['closed'],
+  start: ['scheduled'], reassign: ['scheduled', 'in_progress'], submit: ['in_progress'], complete: ['in_progress'], hand_over: ['in_progress'],
+  send_back: ['submitted'], close: ['submitted'], review_close: ['submitted'], cancel: ['scheduled', 'in_progress', 'submitted'], reopen: ['closed'],
   add_note: ['scheduled', 'in_progress', 'submitted', 'closed'],
 };
 const ACTOR_RULE: Record<string, string> = {
-  start: 'conductor', submit: 'conductor', complete: 'conductor', send_back: 'reviewer', close: 'reviewer',
+  start: 'conductor', submit: 'conductor', complete: 'conductor', send_back: 'reviewer', close: 'reviewer', hand_over: 'conductor', review_close: 'reviewer',
   reassign: 'any', cancel: 'any', reopen: 'any', add_note: 'any',
 };
 function oracleRoles(step: string, kind: string): string[] {
   switch (step) {
     case 'start': case 'submit': return REVIEWERS_LIST;
-    case 'complete': return STAFF_LIST;
+    case 'complete': case 'hand_over': return STAFF_LIST;
+    case 'review_close': return REVIEWERS_LIST;
     case 'reassign': case 'cancel': return REVIEWERS_LIST;
     case 'send_back': case 'close': return kind === 'audit' ? APPROVERS_LIST : REVIEWERS_LIST;
     case 'reopen': return APPROVERS_LIST;
@@ -93,13 +94,13 @@ test('table: every step is well formed', () => {
     for (const w of d.requiredWrites ?? []) assert.ok(d.writes.includes(w), `${key}: required write ${w} is one of its writes`);
     if (d.record) assert.ok(d.writes.includes(d.record), `${key}: it writes its record`);
   }
-  assert.deepEqual(Object.keys(M.STEPS).sort(), Object.keys(APPLIES).sort(), 'the table has exactly the nine steps');
+  assert.deepEqual(Object.keys(M.STEPS).sort(), Object.keys(APPLIES).sort(), 'the table has exactly the eleven steps');
   // the steps that need a written note are the ones that undo, stop, reassign or annotate
   assert.deepEqual(Object.values(M.STEPS).filter(d => d.reason).map(d => d.id).sort(), ['add_note', 'cancel', 'reassign', 'reopen', 'send_back']);
-  // only the two steps that finish the conductor's work turn findings into actions
-  assert.deepEqual(Object.values(M.STEPS).filter(d => d.createsActions).map(d => d.id).sort(), ['complete', 'submit']);
+  // findings become actions when a reviewer's work is finished: theirs on submit or complete, a worker's when it is closed for them
+  assert.deepEqual(Object.values(M.STEPS).filter(d => d.createsActions).map(d => d.id).sort(), ['complete', 'review_close', 'submit']);
   // only the steps that close or submit stamp a signed record
-  assert.deepEqual(Object.values(M.STEPS).filter(d => d.record).map(d => `${d.id}:${d.record}`).sort(), ['close:closure', 'complete:closure', 'submit:submission']);
+  assert.deepEqual(Object.values(M.STEPS).filter(d => d.record).map(d => `${d.id}:${d.record}`).sort(), ['close:closure', 'complete:closure', 'hand_over:submission', 'review_close:closure', 'submit:submission']);
 });
 
 test('table: each step exists for the kinds, and starts from the stages, the house rules say', () => {
@@ -116,6 +117,8 @@ test('table: each step exists for the kinds, and starts from the stages, the hou
   assert.deepEqual(M.STEPS.reopen.to, 'in_progress');
   assert.deepEqual(M.STEPS.cancel.to, 'cancelled');
   assert.equal(M.STEPS.add_note.to, 'SAME');
+  assert.equal(M.STEPS.hand_over.to, 'submitted');
+  assert.equal(M.STEPS.review_close.to, 'closed');
   assert.equal(M.STEPS.reassign.to, 'SAME');
   assert.equal(M.targetStage(M.STEPS.add_note, 'submitted'), 'submitted');
   assert.equal(M.targetStage(M.STEPS.close, 'submitted'), 'closed');
@@ -157,7 +160,7 @@ test('table: the role lists are the ones the house rules name, and a client view
   same(M.CONDUCTORS.quick, STAFF_LIST, 'quick checks are run by any member of staff');
   same(M.CLOSERS.inspection, REVIEWERS_LIST, 'inspections are closed by reviewers');
   same(M.CLOSERS.audit, APPROVERS_LIST, 'audits are closed by approvers');
-  same(M.CLOSERS.quick, [], 'a quick check has no closer');
+  same(M.CLOSERS.quick, REVIEWERS_LIST, "a worker's quick check with findings is closed by a reviewer");
   same(M.OVERRIDERS, OVERRIDERS_LIST, 'who may override');
   for (const d of Object.values(M.STEPS)) {
     assert.ok(!(d.roles as readonly string[]).includes('CLIENT_VIEWER'), `${d.id}: a client viewer does nothing`);
@@ -197,7 +200,7 @@ test('actor rules: every step x kind x role x relation x justification equals th
       }
     }
   }
-  assert.equal(checked, 19 * ALL_ROLES.length * 3 * 3, 'every (step, kind) pair x role x relation x justification');
+  assert.equal(checked, 22 * ALL_ROLES.length * 3 * 3, 'every (step, kind) pair x role x relation x justification');
 });
 
 test('actor rules: the reasons say what is wrong, and a missing id never counts as the conductor', () => {
@@ -272,7 +275,7 @@ test('gates: the table of gates names every gate and every gate is evaluated', (
     assert.deepEqual(gatesFor(step as M.StepId, doc()).map(g => g.id), [...(ids as readonly string[])]);
     for (const id of ids as readonly string[]) assert.ok((M.GATES as Record<string, string>)[id], `${id} has a label`);
   }
-  assert.deepEqual(Object.keys(M.GATES).sort(), ['answered', 'conductor', 'findings', 'findings_complete', 'raise_actions', 'template']);
+  assert.deepEqual(Object.keys(M.GATES).sort(), ['answered', 'conductor', 'findings', 'findings_complete', 'needs_review', 'raise_actions', 'template']);
 });
 
 test('gates: a worker cannot complete a quick check that has findings, because only reviewers may raise actions', () => {
@@ -280,7 +283,7 @@ test('gates: a worker cannot complete a quick check that has findings, because o
   const withFinding = quick([finding({ item_id: 'i2' })], { i1: { value: 'pass' }, i2: { value: 'fail' }, i3: { value: 'pass' } });
   const raise = (d: InspectionDoc, who?: any) => gatesFor('complete', d, who).find(g => g.id === 'raise_actions') as any;
   assert.equal(raise(withFinding, actor('WORKER', 'w1')).ok, false);
-  assert.match(raise(withFinding, actor('WORKER', 'w1')).reason, /only a supervisor or another reviewer can raise them: ask one to complete it/);
+  assert.match(raise(withFinding, actor('WORKER', 'w1')).reason, /your role cannot raise: send it to a reviewer/);
   assert.equal(raise(withFinding, actor('SUPERVISOR', 'w1')).ok, true, 'a reviewer can');
   assert.equal(raise(withFinding).ok, true, 'with nobody to judge, the gate has nothing to say');
   assert.equal(raise(quick([]), actor('WORKER', 'w1')).ok, true, 'nothing to report, nothing to raise');
@@ -288,10 +291,12 @@ test('gates: a worker cannot complete a quick check that has findings, because o
   // the step itself and the buttons agree
   const done = (who: any) => prepareTransition({ doc: withFinding, step: 'complete', actor: who, now: 0 });
   assert.equal(done(actor('WORKER', 'w1')).ok, false);
-  assert.match((done(actor('WORKER', 'w1')) as any).reason, /ask one to complete it/);
-  const btn = availableSteps(withFinding, actor('WORKER', 'w1')).find(o => o.id === 'complete') as any;
-  assert.equal(btn.enabled, false);
-  assert.match(btn.reason, /raise them/);
+  assert.match((done(actor('WORKER', 'w1')) as any).reason, /send it to a reviewer/);
+  // one way forward: the worker is offered the hand-over instead of Complete; a reviewer's own check the other way round
+  const forward = (who: any) => availableSteps(withFinding, who).filter(o => o.id === 'complete' || o.id === 'hand_over');
+  assert.deepEqual(forward(actor('WORKER', 'w1')).map(o => [o.id, o.enabled]), [['hand_over', true]]);
+  assert.deepEqual(forward(actor('SUPERVISOR', 'w1')).map(o => [o.id, o.enabled]), [['complete', true]]);
+  assert.deepEqual(availableSteps(quick([]), actor('WORKER', 'w1')).filter(o => o.id === 'complete' || o.id === 'hand_over').map(o => o.id), ['complete']);
   // a worker's quick check with nothing to report goes through; so does a supervisor's with findings
   assert.equal(prepareTransition({ doc: quick([]), step: 'complete', actor: actor('WORKER', 'w1'), now: 0 }).ok, true);
   assert.equal(prepareTransition({ doc: withFinding, step: 'complete', actor: actor('SUPERVISOR', 'w1'), now: 0 }).ok, true);
@@ -444,7 +449,8 @@ test('what a person can do: every stage x kind x role lists exactly the steps th
   let checked = 0;
   for (const stage of STAGES) for (const kind of KINDS) for (const role of ALL_ROLES) {
     const got = idsOf(availableSteps(doc({ kind, status: stage }), actor(role)));
-    const want = Object.keys(APPLIES).filter(s => APPLIES[s].includes(kind) && FROM[s].includes(stage) && oracleRoles(s, kind).includes(role)).sort();
+    // a record with no findings has nothing to hand over
+    const want = Object.keys(APPLIES).filter(s => s !== 'hand_over' && APPLIES[s].includes(kind) && FROM[s].includes(stage) && oracleRoles(s, kind).includes(role)).sort();
     assert.deepEqual(got, want, `${stage}/${kind}/${role}`);
     checked++;
   }

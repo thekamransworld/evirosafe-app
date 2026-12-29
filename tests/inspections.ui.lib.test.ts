@@ -263,3 +263,10 @@ test('conducting: at the finding limit no more are added, so answers keep saving
   const full: Draft = { answers: {}, findings: Array.from({ length: 100 }, (_, i) => ({ id: `x${i}`, description: '', risk: '', owner_id: '', due_date: '' })) };
   assert.equal(setAnswer(full, 'i1', 'fail', fid).findings.length, 100);
 });
+
+test("a worker's submitted quick check is waiting for a reviewer, not for the worker", () => {
+  const q: any = { id: 'q1', kind: 'quick', status: 'submitted', number: 'CHK-2026-0001', conductor_id: 'w1', items: [], answers: {}, findings: [] };
+  assert.equal(awaitingMe(q, { id: 's1', name: 's', role: 'SUPERVISOR' }), true);
+  assert.equal(awaitingMe(q, { id: 'w1', name: 'w', role: 'WORKER' }), false);
+  assert.equal(awaitingMe(q, { id: 'w2', name: 'w', role: 'WORKER' }), false);
+});

@@ -98,6 +98,12 @@ export const InspectionStepBar: React.FC<Props> = ({ record, actor, users, onSte
         })}
       </ul>
 
+      {options.some(o => o.id === 'hand_over' && o.enabled) && (
+        <p className="text-xs text-gray-600 dark:text-gray-400" data-testid="handover-hint">
+          A reviewer turns the findings into actions and closes this check.
+        </p>
+      )}
+
       {waiting > 0 && options.some(o => STEPS[o.id].createsActions && o.enabled) && (
         <p className="text-xs text-gray-600 dark:text-gray-400" data-testid="actions-hint">
           {waiting === 1 ? '1 finding becomes a corrective action' : `${waiting} findings become corrective actions`} when this is sent, each with its owner and due date.

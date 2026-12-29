@@ -1,7 +1,7 @@
 // Who should hear about a step, and what to tell them. Pure. Every document carries org_id and the fields the
 // notification screen reads (see src/lib/shared/notifications.ts). Who is told comes from NOTIFY in model.ts.
 
-import { KIND_LABEL, NOTIFY, articleCap, kindOf, type Audience, type NotifyStep } from './model';
+import { KIND_LABEL, NOTIFY, articleCap, kindOf, type Audience, type NotifyStep, OVERRIDERS, REVIEWERS } from './model';
 import type { NotificationInput, NotificationType, NotifSeverity } from '../shared/notifications';
 
 export type { NotifyStep };
@@ -37,6 +37,8 @@ const VERB: Record<NotifyStep, string> = {
   reassign: 'has a new conductor',
   submit: 'was submitted and is waiting for review',
   complete: 'was completed',
+  hand_over: 'was sent to you for review: it has findings that need actions',
+  review_close: 'was reviewed and closed',
   send_back: 'was sent back to you',
   close: 'was closed',
   cancel: 'was cancelled',
@@ -45,7 +47,7 @@ const VERB: Record<NotifyStep, string> = {
 };
 const WITH_REASON: readonly NotifyStep[] = ['send_back', 'reopen', 'cancel', 'reassign', 'add_note'];
 const SEVERITY: Partial<Record<NotifyStep, NotifSeverity>> = {
-  create: 'info', submit: 'warning', send_back: 'warning', cancel: 'warning', reopen: 'warning', close: 'success', complete: 'success',
+  create: 'info', submit: 'warning', send_back: 'warning', cancel: 'warning', reopen: 'warning', close: 'success', complete: 'success', hand_over: 'warning', review_close: 'success',
 };
 
 export function planNotifications(args: {
@@ -59,11 +61,16 @@ export function planNotifications(args: {
 }): NotificationInput[] {
   const { inspection, step, actorId, users, note } = args;
   const person = (id?: string) => users.filter(u => !!id && u.id === id && active(u, inspection));
+  // Whoever can act on a worker's findings: the project's reviewers, or the administrators when the project has no other.
+  const reviewing = users.filter(u => (REVIEWERS as readonly string[]).includes(String(u.role)) && u.id !== inspection.conductor_id && onProject(u, inspection));
+  const isAdmin = (u: NotifyUser) => (OVERRIDERS as readonly string[]).includes(String(u.role));
+  const others = reviewing.filter(u => !isAdmin(u));
   const groups: Record<Audience, NotifyUser[]> = {
     conductor: person(inspection.conductor_id),
     previous_conductor: args.prevConductorId && args.prevConductorId !== inspection.conductor_id ? person(args.prevConductorId) : [],
     creator: person(inspection.creator_id),
     hse_managers: users.filter(u => u.role === 'HSE_MANAGER' && onProject(u, inspection)),
+    reviewers: others.length ? others : reviewing,
   };
   const audiences: NotifyUser[] = [];
   for (const a of NOTIFY[step] ?? []) audiences.push(...groups[a]);

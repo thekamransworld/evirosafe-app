@@ -19,7 +19,7 @@ export const END_MARK = '    // <<< INSPECTIONS';
  * The gates of model.ts the database can check, and the ones it cannot: those need a loop over the checklist, which
  * rules do not have. A test fails if a gate is in neither list.
  */
-export const ENFORCED_GATES = ['template', 'conductor', 'answered', 'raise_actions'];
+export const ENFORCED_GATES = ['template', 'conductor', 'answered', 'raise_actions', 'needs_review'];
 export const NOT_ENFORCED_GATES = ['findings', 'findings_complete'];
 
 export function buildInspectionsRules(m) {
@@ -36,6 +36,7 @@ export function buildInspectionsRules(m) {
     conductor: "before.get('conductor_id', '') is string && before.get('conductor_id', '').size() > 0",
     answered: 'before.answers.keys().size() == before.items.size()',
     raise_actions: `(before.findings.size() == 0 || me.role in ${L(m.ACTION_RAISERS)})`,
+    needs_review: `(before.findings.size() > 0 && !(me.role in ${L(m.ACTION_RAISERS)}))`,
   };
   for (const g of Object.keys(m.GATES)) {
     if (!GATE_RULES[g] && !NOT_ENFORCED_GATES.includes(g)) throw new Error(`Gate ${g} is neither enforced nor listed as not enforced.`);
@@ -88,6 +89,7 @@ export function buildInspectionsRules(m) {
     for (const g of m.STEP_GATES[d.id] ?? []) if (GATE_RULES[g]) p.push(GATE_RULES[g]);
     for (const k of d.writes.filter(k => m.FIELD_SPECS[k])) p.push(`(!changed.hasAny([${q(k)}]) || (${fieldRule(k)}))`);
     if (d.createsActions) p.push('after.findings is list', 'after.findings.size() == before.findings.size()', scoreRule);
+    else if (d.writes.includes('score')) p.push(scoreRule);
     if (d.record) p.push(recordRule(d));
     return `a == ${q(d.id)}\n        ? (${p.join('\n            && ')})`;
   };
@@ -287,7 +289,8 @@ export function buildInspectionsRules(m) {
     //                 numbered record; the gates: ${ENFORCED_GATES.join(', ')}.
     // NOT ENFORCED    the gates ${NOT_ENFORCED_GATES.join(' and ')} (a rule cannot loop over the checklist), that the answers
     //                 are valid answers to real items, the contents of the findings and of the checklist items beyond
-    //                 their number, that a finding's action link points to a real action, the rounding of the score,
+    //                 their number, that a finding's action link points to a real action (or that the reviewer who
+    //                 closes a worker's quick check changes nothing else in its findings), the rounding of the score,
     //                 that the new conductor is a real person with a suitable role. The engine and the service check
     //                 these; the database does not.
 `;

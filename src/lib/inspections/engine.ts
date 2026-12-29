@@ -187,6 +187,9 @@ export function scoreInspection(items: readonly { id: string }[], answers: Recor
   return s;
 }
 
+// A quick check whose findings its conductor cannot turn into actions goes to a reviewer instead of being completed.
+const needsReviewer = (doc: InspectionDoc, actor: ActorLike) => (doc.findings ?? []).length > 0 && !has(ACTION_RAISERS, actor.role);
+
 // ─── Gates ────────────────────────────────────────────────────────────────
 
 export interface Gate {
@@ -220,9 +223,13 @@ function evaluateGate(id: GateId, doc: InspectionDoc, actor?: ActorLike): Gate {
       return n === 0 ? { ...base, ok: true } : { ...base, ok: false, reason: `${n} finding${n === 1 ? ' is' : 's are'} incomplete.` };
     }
     case 'raise_actions': {
-      // Only reviewers may raise actions, so a record that has findings must be completed by one. Without a person to judge, the gate has nothing to say.
-      const blocked = (doc.findings ?? []).length > 0 && !!actor && !has(ACTION_RAISERS, actor.role);
-      return blocked ? { ...base, ok: false, reason: 'Its findings need actions, and only a supervisor or another reviewer can raise them: ask one to complete it.' } : { ...base, ok: true };
+      // Only reviewers may raise actions, so a record with findings cannot be finished by anyone else. Without a person to judge, the gate has nothing to say.
+      const blocked = !!actor && needsReviewer(doc, actor);
+      return blocked ? { ...base, ok: false, reason: 'Its findings need actions, which your role cannot raise: send it to a reviewer.' } : { ...base, ok: true };
+    }
+    case 'needs_review': {
+      if (!actor || needsReviewer(doc, actor)) return { ...base, ok: true };
+      return { ...base, ok: false, reason: (doc.findings ?? []).length === 0 ? 'There are no findings to review: complete it.' : 'You can raise its actions yourself: complete it.' };
     }
   }
 }
@@ -257,6 +264,9 @@ export function availableSteps(doc: InspectionDoc, actor: ActorLike): StepOption
   for (const def of Object.values(STEPS)) {
     if (!stepAppliesToKind(def, kind) || !def.from.includes(stage)) continue;
     if (!has(rolesFor(def, kind), actor.role)) continue;
+    // One way forward for a quick check's conductor: Complete, or, with findings they cannot raise, Send to a reviewer.
+    if (def.id === 'hand_over' && !needsReviewer(doc, actor)) continue;
+    if (def.id === 'complete' && needsReviewer(doc, actor)) continue;
     const who = checkActor(def, doc, actor) as { ok: boolean; reason?: string; overridable?: boolean };
     const gates = gatesFor(def.id, doc, actor);
     const failing = gates.find(g => !g.ok);
@@ -320,7 +330,7 @@ export type TransitionResult =
       record?: { field: RecordName; value: Record<string, unknown> };
       log: LogEntry;
       override: boolean;
-      /** The findings that must become actions in this same write (submit and complete only). */
+      /** The findings that must become actions in this same write (the steps with createsActions). */
       actions: Finding[];
     }
   | { ok: false; reason: string };
@@ -373,12 +383,10 @@ export function prepareTransition(input: TransitionInput): TransitionResult {
     }
     patch.conductor_id = next;
     changes = { conductor_id: { from: doc.conductor_id ?? '', to: next } };
-  } else if (step === 'submit' || step === 'complete') {
-    patch.score = { ...scoreInspection(doc.items ?? [], doc.answers) };
-    actions = findingsNeedingActions(doc);
-    record = { field: step === 'submit' ? 'submission' : 'closure', value: { by: actor.id, ...(note ? { note } : {}) } };
-  } else if (step === 'close') {
-    record = { field: 'closure', value: { by: actor.id, ...(note ? { note } : {}) } };
+  } else if (def.record) {
+    if (def.writes.includes('score')) patch.score = { ...scoreInspection(doc.items ?? [], doc.answers) };
+    if (def.createsActions) actions = findingsNeedingActions(doc);
+    record = { field: def.record, value: { by: actor.id, ...(note ? { note } : {}) } };
   }
 
   const override = !!who.override;

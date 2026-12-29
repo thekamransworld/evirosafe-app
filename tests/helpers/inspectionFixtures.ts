@@ -154,7 +154,7 @@ export function forgedResult(before: Record<string, any>, step: StepId, who: Per
   const override = !!o.justification && ['ADMIN', 'ORG_ADMIN'].includes(who.role) && violated;
   const patch: Record<string, unknown> = {};
   if (step === 'reassign') patch.conductor_id = o.fields?.conductor_id;
-  if (step === 'submit' || step === 'complete') patch.score = { ...scoreInspection(before.items ?? [], before.answers) };
+  if (def.writes.includes('score')) patch.score = { ...scoreInspection(before.items ?? [], before.answers) };
   const record = def.record ? { field: def.record, value: { by: who.id, ...(note ? { note } : {}) } } : undefined;
   const log: Record<string, unknown> = {
     action: step, from, stage: to, user_id: who.id, user_name: who.name, role: who.role, timestamp: new Date(now).toISOString(),

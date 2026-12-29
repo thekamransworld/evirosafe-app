@@ -20,7 +20,7 @@ Housekeeping screens (`checklist_templates`, `checklist_runs`).
 |---|---|---|---|---|---|
 | Inspection (`inspection`) | A planned site inspection with a checklist. Someone other than the conductor reviews it before it closes. | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead, not the conductor | `INS-YYYY-NNNN` | Scheduled or In progress |
 | Audit (`audit`) | A planned audit against a checklist or a standard. An approver who is not the auditor closes it. | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | admin, org admin, hse manager, not the conductor | `AUD-YYYY-NNNN` | Scheduled or In progress |
-| Quick check (`quick`) | A short check done on the spot (a housekeeping round, a pre-start check). Completing it closes it; nobody reviews it. | admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead | the conductor, by completing it | `CHK-YYYY-NNNN` | In progress |
+| Quick check (`quick`) | A short check done on the spot (a housekeeping round, a pre-start check). Completing it closes it. A worker who finds something sends it to a reviewer, who raises the actions and closes it. | admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead | the conductor, by completing it (a check a worker has findings on: a reviewer) | `CHK-YYYY-NNNN` | In progress |
 
 ## Stages
 
@@ -28,8 +28,8 @@ Housekeeping screens (`checklist_templates`, `checklist_runs`).
 |---|---|
 | Scheduled (`scheduled`) | Planned for a date, with a conductor and a checklist. Nothing has been answered yet. |
 | In progress (`in_progress`) | The conductor is answering the checklist and recording findings. Saving keeps it here. |
-| Submitted (`submitted`) | Finished by the conductor and waiting for review. Its findings are now actions with an owner and a due date. |
-| Closed (`closed`) | Reviewed and closed (a quick check closes when it is completed). The answers and findings can no longer change. |
+| Submitted (`submitted`) | Finished by the conductor and waiting for a reviewer. The findings of an inspection or audit are actions already; those of a worker's quick check become actions when the reviewer closes it. |
+| Closed (`closed`) | Closed, after review where one is needed (most quick checks close when completed). The answers and findings can no longer change. |
 | Cancelled (`cancelled`) | Cancelled with a written reason. It stays in the register and is not counted. |
 
 Answers and findings can change only while a record is in progress, and only by the conductor.
@@ -43,8 +43,10 @@ A cancelled record stays in the register and in exports but is not counted (`can
 | Change conductor | Scheduled, In progress | stays | inspection, audit | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | anyone with an allowed role | required, at least 5 characters | — |
 | Submit for review | In progress | → Submitted | inspection, audit | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | the assigned conductor | no | a signed `submission` record; turns the findings into actions |
 | Complete | In progress | → Closed | quick | admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead | the assigned conductor | no | a signed `closure` record; turns the findings into actions |
-| Send back to the conductor | Submitted | → In progress | inspection, audit | inspection: admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead; audit: admin, org admin, hse manager | anyone with an allowed role EXCEPT the conductor | required, at least 5 characters | — |
+| Send to a reviewer | In progress | → Submitted | quick | admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead | the assigned conductor | no | a signed `submission` record |
+| Send back to the conductor | Submitted | → In progress | every kind | inspection: admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead; audit: admin, org admin, hse manager; quick: admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | anyone with an allowed role EXCEPT the conductor | required, at least 5 characters | — |
 | Close | Submitted | → Closed | inspection, audit | inspection: admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead; audit: admin, org admin, hse manager | anyone with an allowed role EXCEPT the conductor | no | a signed `closure` record |
+| Raise actions and close | Submitted | → Closed | quick | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | anyone with an allowed role EXCEPT the conductor | no | a signed `closure` record; turns the findings into actions |
 | Cancel | Scheduled, In progress, Submitted | → Cancelled | every kind | admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead | anyone with an allowed role | required, at least 5 characters | — |
 | Reopen | Closed | → In progress | inspection, audit | admin, org admin, hse manager | anyone with an allowed role | required, at least 5 characters | — |
 | Add a note | Scheduled, In progress, Submitted, Closed | stays | every kind | admin, org admin, hse manager, hse officer, supervisor, inspector, worker, custom site lead | anyone with an allowed role | required, at least 5 characters | — |
@@ -58,8 +60,10 @@ Every gate is a hard requirement. Nobody can pass one by writing a justification
 | Step | Must be true |
 |---|---|
 | Start | The checklist has at least one item; A conductor is assigned |
-| Submit for review | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; The person completing it can raise the actions its findings need |
-| Complete | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; The person completing it can raise the actions its findings need |
+| Submit for review | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; Whoever takes this step can raise the actions its findings need |
+| Complete | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; Whoever takes this step can raise the actions its findings need |
+| Send to a reviewer | Every item is answered; Every failed or partial item has a finding; Every finding has a description, a risk, an owner and a due date; It has findings that the person sending it cannot turn into actions |
+| Raise actions and close | Every finding has a description, a risk, an owner and a due date; Whoever takes this step can raise the actions its findings need |
 
 ## Answers, findings and the score
 
@@ -83,7 +87,7 @@ A finding that already has an action is locked in the record: it cannot be chang
 
 ## Findings become actions
 
-When a record is submitted (or a quick check is completed) every finding that has no action yet becomes one:
+When a record is submitted or a quick check is completed (a worker’s quick check: when the reviewer closes it) every finding that has no action yet becomes one:
 
 - type `corrective`; priority from the risk (Low → low, Medium → medium, High → high, Critical → critical); owner and due date as the conductor wrote them;
 - source: the record, with its number and the finding's id (`source.type` is `inspection` or `audit`: a quick check counts as an inspection to the Actions module);
@@ -102,8 +106,10 @@ If any finding cannot become a valid action, the step is refused before anything
 | Change conductor | the conductor; the previous conductor |
 | Submit for review | the HSE managers of the project |
 | Complete | whoever made it |
+| Send to a reviewer | the reviewers of the project (the administrators when there is no other) |
 | Send back to the conductor | the conductor |
 | Close | the conductor; whoever made it |
+| Raise actions and close | the conductor; whoever made it |
 | Cancel | the conductor; whoever made it |
 | Reopen | the conductor; whoever made it |
 | Add a note | the conductor; whoever made it |
@@ -119,7 +125,7 @@ A record is overdue when it is still scheduled or in progress and its due date i
 
 The rules for the `inspections` collection are generated from this model (`scripts/inspections-rules-lib.mjs`) and tested against the engine for every stage, kind, step, role and relation (`tests/inspections.rules.sim.test.ts`). They are NOT in `firestore.rules` yet: they go in at go-live, together with the new screens.
 
-**Enforced:** who may create each kind and who may do each step (role, kind, and that you cannot review or close your own work); the signed submission and closure records, stamped with server time; an append-only history that names the person really making the request; server-stamped times; numbers tied to the yearly counter value (one cannot be invented or used twice); answers and findings saved only by the conductor while the record is in progress; a submitted checklist has as many answers as items and a score whose parts add up; the number of findings cannot change in a submission; no deletion of a numbered record; and the gates `template`, `conductor`, `answered`, `raise_actions`.
+**Enforced:** who may create each kind and who may do each step (role, kind, and that you cannot review or close your own work); the signed submission and closure records, stamped with server time; an append-only history that names the person really making the request; server-stamped times; numbers tied to the yearly counter value (one cannot be invented or used twice); answers and findings saved only by the conductor while the record is in progress; a submitted checklist has as many answers as items and a score whose parts add up; the number of findings cannot change in a submission; no deletion of a numbered record; and the gates `template`, `conductor`, `answered`, `raise_actions`, `needs_review`.
 
 **Not enforced** (a rule cannot loop over a checklist; the engine and the service check these): the gates `findings` and `findings_complete`; that the answers belong to real items; the contents of findings and checklist items beyond their number; that a finding's action link points to a real action; the rounding of the percentage; that a new conductor is a real person with a suitable role.
 
@@ -142,7 +148,7 @@ These are defaults. Each is one line in `model.ts`, and the tests show where it 
 11. A finding that already has an action is locked in the record: change the action instead.
 12. Findings become corrective actions when the record is submitted, with the priority taken from the risk and the due date the conductor chose.
 13. On submission the HSE managers of the project are told. Everyone else hears about a record only when it is assigned to them, sent back, closed, cancelled, reopened or annotated.
-14. A record that has findings can be completed only by someone who may raise actions (admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead). So a worker can run a quick check with nothing to report, and a supervisor completes one that has findings.
+14. Only someone who may raise actions (admin, org admin, hse manager, hse officer, supervisor, inspector, custom site lead) can finish a record that has findings. A worker completes a quick check that has none; one with findings goes to a reviewer (the project’s reviewers are told, or the administrators when there is no other), who raises the actions and closes it, or sends it back.
 
 ## Moving the old records
 
@@ -170,7 +176,7 @@ Old inspections, audits and checklist runs are COPIED into numbered records by `
 3. Check the copies: the counts, a few records, the list.
 4. Switch on. Set `GO_LIVE` to true in `src/lib/inspections/model.ts`: it is the one switch. It turns on the new screens (`src/lib/inspections/flag.ts`) and makes `npm run gen:rules` swap the interim lock on `inspections` for the generated rules. Run `npm run gen:rules`, `npm run test:all` and `npm run check:rules`, push (Vercel deploys the screens), then `firebase deploy --only firestore:rules` straight after. While `GO_LIVE` is false the app shows the old Inspections screen and nothing of the new system runs.
 
-The move comes before step 4 because the new rules only let a record start empty. To roll back, set `GO_LIVE` back to false, restore the previous `firestore.rules` with `git checkout` and deploy (the generator refuses a false switch while the generated section is still in the file). Live checks: create; start; save an answer with the connection off, then on; submit with three findings; cut the connection half way through a submission once and try again; close by someone else; a worker quick check with nothing to report (accepted) and with a finding (refused); a client viewer cannot write.
+The move comes before step 4 because the new rules only let a record start empty. To roll back, set `GO_LIVE` back to false, restore the previous `firestore.rules` with `git checkout` and deploy (the generator refuses a false switch while the generated section is still in the file). Live checks: create; start; save an answer with the connection off, then on; submit with three findings; cut the connection half way through a submission once and try again; close by someone else; a worker quick check with nothing to report (closes) and with a finding (goes to a reviewer, who closes it and gets one action per finding); a client viewer cannot write.
 
 ## The screens that read inspection records
 

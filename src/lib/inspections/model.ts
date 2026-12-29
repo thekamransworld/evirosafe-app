@@ -36,7 +36,7 @@ export const KIND_LABEL: Record<Kind, string> = { inspection: 'Inspection', audi
 export const KIND_HELP: Record<Kind, string> = {
   inspection: 'A planned site inspection with a checklist. Someone other than the conductor reviews it before it closes.',
   audit: 'A planned audit against a checklist or a standard. An approver who is not the auditor closes it.',
-  quick: 'A short check done on the spot (a housekeeping round, a pre-start check). Completing it closes it; nobody reviews it.',
+  quick: 'A short check done on the spot (a housekeeping round, a pre-start check). Completing it closes it. A worker who finds something sends it to a reviewer, who raises the actions and closes it.',
 };
 
 /** A record without a kind (made before this system) is an inspection. */
@@ -50,8 +50,11 @@ export const REVIEWED_KINDS: readonly Kind[] = ['inspection', 'audit'];
 /** Who may conduct each kind: create it, start it, save its answers and submit it. */
 export const CONDUCTORS: Record<Kind, readonly Role[]> = { inspection: REVIEWERS, audit: REVIEWERS, quick: STAFF };
 
-/** Who may close (or send back) a submitted inspection or audit. A quick check closes when it is completed. */
-export const CLOSERS: Record<Kind, readonly Role[]> = { inspection: REVIEWERS, audit: APPROVERS, quick: [] };
+/**
+ * Who may close (or send back) a submitted record. A quick check is submitted only when its conductor cannot raise the
+ * actions its findings need (a worker); every other quick check closes when it is completed.
+ */
+export const CLOSERS: Record<Kind, readonly Role[]> = { inspection: REVIEWERS, audit: APPROVERS, quick: REVIEWERS };
 
 // ─── Stages ───────────────────────────────────────────────────────────────
 
@@ -65,8 +68,8 @@ export const STAGE_LABEL: Record<Stage, string> = {
 export const STAGE_HELP: Record<Stage, string> = {
   scheduled: 'Planned for a date, with a conductor and a checklist. Nothing has been answered yet.',
   in_progress: 'The conductor is answering the checklist and recording findings. Saving keeps it here.',
-  submitted: 'Finished by the conductor and waiting for review. Its findings are now actions with an owner and a due date.',
-  closed: 'Reviewed and closed (a quick check closes when it is completed). The answers and findings can no longer change.',
+  submitted: "Finished by the conductor and waiting for a reviewer. The findings of an inspection or audit are actions already; those of a worker's quick check become actions when the reviewer closes it.",
+  closed: 'Closed, after review where one is needed (most quick checks close when completed). The answers and findings can no longer change.',
   cancelled: 'Cancelled with a written reason. It stays in the register and is not counted.',
 };
 
@@ -88,7 +91,7 @@ export const CREATE_STAGES: Record<Kind, readonly Stage[]> = {
 
 // ─── Steps ────────────────────────────────────────────────────────────────
 
-export type StepId = 'start' | 'reassign' | 'submit' | 'complete' | 'send_back' | 'close' | 'cancel' | 'reopen' | 'add_note';
+export type StepId = 'start' | 'reassign' | 'submit' | 'complete' | 'hand_over' | 'send_back' | 'close' | 'review_close' | 'cancel' | 'reopen' | 'add_note';
 
 /**
  * any        anyone whose role is allowed
@@ -102,7 +105,7 @@ export type Tone = 'primary' | 'neutral' | 'warning' | 'danger';
 /** The signed record a step stamps (who, and the server's time). */
 export type RecordName = 'submission' | 'closure';
 
-export type GateId = 'template' | 'conductor' | 'answered' | 'findings' | 'findings_complete' | 'raise_actions';
+export type GateId = 'template' | 'conductor' | 'answered' | 'findings' | 'findings_complete' | 'raise_actions' | 'needs_review';
 
 export interface StepDef {
   id: StepId;
@@ -156,16 +159,28 @@ export const STEPS: Record<StepId, StepDef> = {
     writes: [...SUBMIT_FIELDS, 'closure'], requiredWrites: ['closure'], record: 'closure', createsActions: true,
     onlyKinds: ['quick'],
   },
+  // A worker cannot raise actions, so a worker's quick check with findings goes to a reviewer instead of being completed.
+  hand_over: {
+    id: 'hand_over', label: 'Send to a reviewer', from: ['in_progress'], to: 'submitted',
+    roles: STAFF, rolesByKind: CONDUCTORS, actor: 'conductor', reason: false, tone: 'primary',
+    writes: ['score', 'submission'], requiredWrites: ['submission'], record: 'submission',
+    onlyKinds: ['quick'],
+  },
   send_back: {
     id: 'send_back', label: 'Send back to the conductor', from: ['submitted'], to: 'in_progress',
     roles: REVIEWERS, rolesByKind: CLOSERS, actor: 'reviewer', reason: true, tone: 'warning', writes: [],
-    onlyKinds: ['inspection', 'audit'],
   },
   close: {
     id: 'close', label: 'Close', from: ['submitted'], to: 'closed',
     roles: REVIEWERS, rolesByKind: CLOSERS, actor: 'reviewer', reason: false, tone: 'primary',
     writes: ['closure'], requiredWrites: ['closure'], record: 'closure',
     onlyKinds: ['inspection', 'audit'],
+  },
+  review_close: {
+    id: 'review_close', label: 'Raise actions and close', from: ['submitted'], to: 'closed',
+    roles: REVIEWERS, rolesByKind: CLOSERS, actor: 'reviewer', reason: false, tone: 'primary',
+    writes: ['findings', 'closure'], requiredWrites: ['closure'], record: 'closure', createsActions: true,
+    onlyKinds: ['quick'],
   },
   cancel: {
     id: 'cancel', label: 'Cancel', from: ['scheduled', 'in_progress', 'submitted'], to: 'cancelled',
@@ -199,7 +214,8 @@ export const GATES: Record<GateId, string> = {
   answered: 'Every item is answered',
   findings: 'Every failed or partial item has a finding',
   findings_complete: 'Every finding has a description, a risk, an owner and a due date',
-  raise_actions: 'The person completing it can raise the actions its findings need',
+  raise_actions: 'Whoever takes this step can raise the actions its findings need',
+  needs_review: 'It has findings that the person sending it cannot turn into actions',
 };
 
 /** The gates of each step. Every gate is a hard requirement: nobody can pass one by writing a justification. */
@@ -207,6 +223,8 @@ export const STEP_GATES: Partial<Record<StepId, readonly GateId[]>> = {
   start: ['template', 'conductor'],
   submit: ['answered', 'findings', 'findings_complete', 'raise_actions'],
   complete: ['answered', 'findings', 'findings_complete', 'raise_actions'],
+  hand_over: ['answered', 'findings', 'findings_complete', 'needs_review'],
+  review_close: ['findings_complete', 'raise_actions'],
 };
 
 // ─── Answers, findings and the score ──────────────────────────────────────
@@ -278,9 +296,9 @@ export const ACTION_TITLE_MAX = 200;
 // ─── Who is told ──────────────────────────────────────────────────────────
 
 export type NotifyStep = StepId | 'create';
-export type Audience = 'conductor' | 'previous_conductor' | 'creator' | 'hse_managers';
+export type Audience = 'conductor' | 'previous_conductor' | 'creator' | 'hse_managers' | 'reviewers';
 export const AUDIENCE_LABEL: Record<Audience, string> = {
-  conductor: 'the conductor', previous_conductor: 'the previous conductor', creator: 'whoever made it', hse_managers: 'the HSE managers of the project',
+  conductor: 'the conductor', previous_conductor: 'the previous conductor', creator: 'whoever made it', hse_managers: 'the HSE managers of the project', reviewers: 'the reviewers of the project (the administrators when there is no other)',
 };
 /** Who hears about each step. The person who took the step is never told about their own step. */
 export const NOTIFY: Record<NotifyStep, readonly Audience[]> = {
@@ -289,8 +307,10 @@ export const NOTIFY: Record<NotifyStep, readonly Audience[]> = {
   reassign: ['conductor', 'previous_conductor'],
   submit: ['hse_managers'],
   complete: ['creator'],
+  hand_over: ['reviewers'],
   send_back: ['conductor'],
   close: ['conductor', 'creator'],
+  review_close: ['conductor', 'creator'],
   cancel: ['conductor', 'creator'],
   reopen: ['conductor', 'creator'],
   add_note: ['conductor', 'creator'],

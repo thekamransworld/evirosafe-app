@@ -58,9 +58,9 @@ The test project is empty, so the app shows its built-in demo organisation name,
   an action is locked: change the action itself in Actions.
 - Close by someone else: as `dev_reviewer`, close it. No justification is asked for.
 - Worker: add a `users` document `dev_worker` like `dev_reviewer` below, but with role WORKER. As the worker: new quick check,
-  pass every item, Complete: it closes. Start another, fail one item and write its finding: Complete is refused.
-  **Known gap:** the message says to ask a supervisor, but a supervisor cannot complete it either. Only an administrator can,
-  with a written justification.
+  pass every item, Complete: it closes. Start another, fail one item and write its finding: the button is now "Send to a
+  reviewer". Send it. As `dev_reviewer`, open it and "Raise actions and close": one action per finding, and the worker is told.
+  Once, "Send back" instead: the worker can change the finding and send it again.
 - On a phone on the same Wi-Fi: run `npm run dev:test -- --host` and open the "Network" address it prints (allow it in
   Windows Firewall). Turn on airplane mode, answer two items, turn it off: the line under the score should end at "Saved."
   Keep the page open meanwhile: over plain http the phone does not keep a copy of the app. Use `--host` only on a network

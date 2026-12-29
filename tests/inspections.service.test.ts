@@ -414,3 +414,29 @@ test('steps: a lone administrator (a new test project) can conduct, submit and c
   mustOk(await step(PEOPLE.admin, r.id, 'close', { justification: 'Only one account in the test project' }), 'close');
   assert.equal(rec(r.id).status, 'closed');
 });
+
+test("a worker's quick check with a finding: handed to a reviewer, who raises the action and closes it", async () => {
+  const worker = PEOPLE.worker;
+  const q = await make({ kind: 'quick', conductor_id: worker.id, due_date: undefined }, { who: worker, status: 'in_progress' });
+  mustOk(await save(worker, q.id, { answers: { ...answersOf('pass'), i2: { value: 'fail' } }, findings: [finding('f1', 'i2')] }), 'save');
+  const stuck = await step(worker, q.id, 'complete');
+  assert.ok(!stuck.ok && /send it to a reviewer/.test(stuck.reason));
+  fake.notifications = [];
+  mustOk(await step(worker, q.id, 'hand_over'), 'hand over');
+  assert.equal(rec(q.id).status, 'submitted');
+  assert.equal(counter('act'), undefined, 'the worker raises nothing');
+  await settle();
+  // the reviewers of the project hear of it; the administrators and the worker do not
+  assert.deepEqual(fake.notifications.map(n => n.user_id).sort(), ['app', 'conductor', 'planner', 'rev']);
+  fake.notifications = [];
+  const r = await step(PEOPLE.reviewer, q.id, 'review_close');
+  mustOk(r, 'review and close');
+  const doc = rec(q.id);
+  assert.equal(doc.status, 'closed');
+  const action = fake.world.docs[`/actions/${doc.findings[0].action_id}`];
+  assert.deepEqual([action.status, action.priority, action.owner_id, action.source.id, action.source.item], ['OPEN', 'high', 'rev', q.id, 'f1']);
+  assert.equal(doc.findings[0].action_ref, action.number);
+  await settle();
+  assert.ok(fake.notifications.some(n => n.user_id === worker.id && /reviewed and closed/.test(n.message)), 'the worker is told');
+  assert.equal(fake.deniedNotifications.length, 0);
+});
