@@ -173,9 +173,22 @@ const OLD_READ = Object.fromEntries(COLLS.map(c => [c, PROJECT_SCOPED.includes(c
 /** The read rule of a narrowed register: the organisation, and then the role (reviewers or approvers). */
 const NARROWED_EXPR = { reviewers: 'isOrgScoped(resource.data) && isReviewer(myPointer())', approvers: 'isOrgScoped(resource.data) && isApprover(myPointer())' } as const;
 
-test('reading is exactly as it was (except the nine narrowed registers): the people of the organisation, and of the project where the document has one', () => {
+/** Narrowed since to a part of the collection; who reads which part is proven in tests/rules.isolation.test.ts. */
+const PARTLY_READ: Partial<Record<Coll, Record<string, string>>> = {
+  projects: { get: 'isOrgScoped(resource.data) && (!isProjectRestricted() || docId in myProjectIds())', list: 'isOrgScoped(resource.data) && !isProjectRestricted()' },
+  training_records: { read: 'isOrgScoped(resource.data) && (isStaff(myPointer()) || resource.data.user_id == myPointer().docId)' },
+};
+
+test('reading is exactly as it was (except what was narrowed on purpose): the people of the organisation, and of the project where the document has one', () => {
   const w = newWorld();
   for (const coll of COLLS) {
+    const partly = PARTLY_READ[coll];
+    if (partly) {
+      for (const [op, expr] of Object.entries(partly)) assert.equal(exprOf(coll, op), expr, `${coll}: the ${op} rule changed`);
+      withDoc(w, coll);
+      for (const who of ['uid-otherOrg', null, 'uid-nobody']) assert.equal(w.canRead(who, pathOf(coll), 0), false, `${coll}: ${who ?? 'signed out'}`);
+      continue;
+    }
     const audience = NARROWED_READS[coll];
     assert.equal(exprOf(coll, 'read'), audience ? NARROWED_EXPR[audience] : OLD_READ[coll], `${coll}: the read rule changed`);
     withDoc(w, coll);

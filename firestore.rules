@@ -204,8 +204,11 @@ service cloud.firestore {
 
     // ---- Every other collection: same rule, org_id must match ----
     // Role lock, second batch: see the note above the inspections rule.
+    // A project is read by the administrators and by the people assigned to it. Everyone else gets theirs one at a
+    // time: a list cannot be approved for them.
     match /projects/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow get: if isOrgScoped(resource.data) && (!isProjectRestricted() || docId in myProjectIds());
+      allow list: if isOrgScoped(resource.data) && !isProjectRestricted();
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());
@@ -1323,8 +1326,10 @@ service cloud.firestore {
         && isReviewer(myPointer());
       allow delete: if isOrgScoped(resource.data) && isApprover(myPointer());
     }
+    // Training records: the organisation's staff read them (a worker activating a permit has its team's certificates
+    // checked on their own device); anyone else, such as a client viewer, reads only their own.
     match /training_records/{docId} {
-      allow read: if isOrgScoped(resource.data);
+      allow read: if isOrgScoped(resource.data) && (isStaff(myPointer()) || resource.data.user_id == myPointer().docId);
       allow create: if isOrgScoped(request.resource.data) && isReviewer(myPointer());
       allow update: if isOrgScoped(resource.data) && request.resource.data.org_id == resource.data.org_id
         && isReviewer(myPointer());

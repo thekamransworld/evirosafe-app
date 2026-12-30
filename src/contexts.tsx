@@ -42,7 +42,7 @@ import {
   closeSessionAndIssueCertificates, issueCertificatesForSession, issueCertificateForExistingRecord, revokeCertificate, describeCertificateError,
 } from './services/certificateService';
 import { chooseAdminOrg, forgetAdminOrgId, readAdminOrgId, workingOrgId } from './lib/adminOrgSwitch';
-import { mayLoad } from './lib/readAudience';
+import { assignedProjects, mayLoad, readsAssignedProjectsOnly, readsOwnTrainingOnly } from './lib/readAudience';
 
 // --- APP CONTEXT ---
 type InvitedUser = { name: string; email: string; role: User['role']; org_id: string };
@@ -701,6 +701,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!myOrgId) { setter(initialData); return; }
             // The database narrows some registers to the roles that use them (lib/readAudience.ts): do not ask for what it would refuse.
             if (!mayLoad(myRole, name)) { setter([]); return; }
+            if (name === 'projects' && readsAssignedProjectsOnly(myRole)) {
+              setter(await assignedProjects<any>(myProjectIds, async id => {
+                const s = await getDoc(doc(db, 'projects', id));
+                return s.exists() ? { ...s.data(), id: s.id } : null;
+              }, initialData));
+              return;
+            }
             const needsProjectFilter = isProjectRestricted && PROJECT_SCOPED_COLLECTIONS.has(name);
             if (needsProjectFilter && myProjectIds.length === 0) {
               // Firestore's 'in' operator requires a non-empty array — a restricted
@@ -710,6 +717,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return;
             }
             const constraints = [where('org_id', '==', myOrgId)];
+            if (name === 'training_records' && readsOwnTrainingOnly(myRole)) constraints.push(where('user_id', '==', myDocId));
             if (needsProjectFilter) {
               // Firestore's 'in' filter caps at 30 values.
               constraints.push(where('project_id', 'in', myProjectIds.slice(0, 30)));

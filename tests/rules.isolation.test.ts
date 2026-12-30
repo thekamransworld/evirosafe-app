@@ -4,10 +4,12 @@
 // minimal document from everybody, so the write checks below say nothing about them; their own suites (ptw, actions, incidents,
 // inspections) prove their scoping with real documents.
 import test from 'node:test';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { World, type Op } from './helpers/rulesSim';
 import { REAL, functionText, parseMatch } from './helpers/identityRules';
-import { NARROWED_READS, mayLoad } from '../src/lib/readAudience';
+import { NARROWED_READS, assignedProjects, mayLoad, readsAssignedProjectsOnly, readsOwnTrainingOnly } from '../src/lib/readAudience';
 
 const clean = REAL.replace(/\/\/[^\n]*/g, '');
 const FUNCS = [...new Set([...clean.matchAll(/function\s+(\w+)\s*\(/g)].map(m => m[1]))].map(functionText).join('\n');
@@ -73,14 +75,14 @@ const ROWS: Row[] = (() => {
   return rows;
 })();
 
-/** PRIVACY DEBT that remains, pinned: every member of an organisation (a worker, a client viewer too) can read every document of these,
- *  whatever their role or project. Most are reference material workers need (signs, chemicals, templates, plans, PPE, courses); the two
- *  to fix are `projects` (a client viewer sees every project) and `training_records` (everyone's training). Nine registers were narrowed
- *  (lib/readAudience.ts) and are no longer here. Narrowing one is a decision: change the rules, then take it off this list. Adding a collection here is a
- *  decision as well; it should not happen by accident. */
+/** Every member of an organisation (a worker, a client viewer too) can read every document of these, whatever their role or
+ *  project: reference material workers need (signs, chemicals, templates, plans, PPE, courses) and a few registers not yet
+ *  looked at. `projects` and `training_records` were narrowed (tested below), as were nine registers (lib/readAudience.ts).
+ *  Narrowing one is a decision: change the rules, then take it off this list. Adding a collection here is a decision as
+ *  well; it should not happen by accident. */
 const ORG_WIDE_READ = [
   'audits', 'checklist_templates', 'chemicals', 'contractor_companies', 'controlled_documents', 'corrective_actions', 'emergency_drills',
-  'emergency_plans', 'ppe_items', 'projects', 'signs', 'training_courses', 'training_records',
+  'emergency_plans', 'ppe_items', 'signs', 'training_courses',
 ];
 /** What the lowest roles can write in the generic collections (a minimal document: see the note at the top), pinned: c create, u update, d delete. */
 const LOW_ROLE_WRITES: Record<string, Record<string, string>> = {
@@ -127,4 +129,51 @@ test('the loader asks only for what the rules give: mayLoad equals the interpret
     }
   }
   assert.equal(Object.keys(NARROWED_READS).length, 9);
+});
+
+// ─── the two collections a role reads only a part of ───────────────────────
+
+const members = (matches = COLLECTIONS.map(c => parseMatch(c))): World => {
+  const w = new World(FUNCS, matches);
+  for (const r of ROLES) { w.account(uid1(r), { email: `${r}@x.test`, email_verified: true }); w.pointer(uid1(r), { docId: `u-${r}`, org_id: 'org1', role: r, project_ids: ['proj'] } as never); }
+  w.seed('/projects/proj', doc('proj', 'org1', 'proj'));
+  w.seed('/projects/other', doc('other', 'org1', 'other'));
+  return w;
+};
+
+test('projects: the administrators read every project of their organisation, everyone else only the ones assigned to them', () => {
+  const w = members();
+  for (const r of ROLES) {
+    assert.equal(w.canRead(uid1(r), '/projects/proj'), true, `${r}: their own`);
+    assert.equal(w.canRead(uid1(r), '/projects/other'), !readsAssignedProjectsOnly(r), `${r}: another`);
+  }
+  // a list is approved only for a role that reads them all: run the list condition as if it were the get condition
+  const projects = parseMatch('projects');
+  const list = projects.allows.find(a => a.ops.includes('list'))!;
+  const listed = members([{ ...projects, allows: [{ ops: ['get'], expr: list.expr }] }]);
+  for (const r of ROLES) assert.equal(listed.canRead(uid1(r), '/projects/proj'), !readsAssignedProjectsOnly(r), `${r}: list`);
+});
+
+test('training records: staff read the organisation\'s (a permit\'s certificate check needs the team), anyone else only their own', () => {
+  const w = members();
+  w.seed('/training_records/theirs', { ...doc('theirs', 'org1', 'proj'), user_id: 'u-somebody' });
+  for (const r of ROLES) {
+    w.seed(`/training_records/mine-${r}`, { ...doc(`mine-${r}`, 'org1', 'proj'), user_id: `u-${r}` });
+    assert.equal(w.canRead(uid1(r), `/training_records/mine-${r}`), true, `${r}: own`);
+    assert.equal(w.canRead(uid1(r), '/training_records/theirs'), !readsOwnTrainingOnly(r), `${r}: another's`);
+  }
+});
+
+test('the loader reads assigned projects one by one: refused or missing ones are left out, samples only for those IDs', async () => {
+  const samples = [{ id: 'a' }, { id: 'b' }];
+  const read = async (id: string) => { if (id === 'refused') throw new Error('permission-denied'); return id === 'mine' ? { id } : null; };
+  assert.deepEqual(await assignedProjects(['mine', 'refused', 'gone'], read, samples), [{ id: 'mine' }]);
+  assert.deepEqual(await assignedProjects(['a', 'refused'], read, samples), [{ id: 'a' }]);
+  assert.deepEqual(await assignedProjects([], read, samples), []);
+});
+
+test('the loader uses them', () => {
+  const src = readFileSync(join(process.cwd(), 'src/contexts.tsx'), 'utf8');
+  assert.match(src, /name === 'projects' && readsAssignedProjectsOnly\(myRole\)/);
+  assert.match(src, /name === 'training_records' && readsOwnTrainingOnly\(myRole\)\) constraints\.push\(where\('user_id', '==', myDocId\)\)/);
 });

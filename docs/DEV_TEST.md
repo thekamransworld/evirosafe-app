@@ -61,6 +61,9 @@ The test project is empty, so the app shows its built-in demo organisation name,
   pass every item, Complete: it closes. Start another, fail one item and write its finding: the button is now "Send to a
   reviewer". Send it. As `dev_reviewer`, open it and "Raise actions and close": one action per finding, and the worker is told.
   Once, "Send back" instead: the worker can change the finding and send it again.
+- Do this one last, because it replaces the demo projects: as administrator add two real projects. In the console, set
+  `project_ids` to the ID of one of them on both `users/dev_worker` and the `users_by_uid` document that points to it. As the
+  worker, reload and start a quick check: only that project is offered. As administrator both still are.
 - On a phone on the same Wi-Fi: run `npm run dev:test -- --host` and open the "Network" address it prints (allow it in
   Windows Firewall). Turn on airplane mode, answer two items, turn it off: the line under the score should end at "Saved."
   Keep the page open meanwhile: over plain http the phone does not keep a copy of the app. Use `--host` only on a network
